@@ -10,6 +10,8 @@ var billing: BillingClient
 var products: Dictionary = {}
 var offers: Dictionary = {}
 var owned: Dictionary = {}
+var redeemed: Dictionary = {}
+var redemption_path := "user://theme_redemptions.json"
 var pending: Dictionary = {}
 var acknowledgements: Dictionary = {}
 var checkout := ""
@@ -20,6 +22,7 @@ func _ready() -> void:
 	for id: String in Themes.ids():
 		var product := Themes.play_product(id)
 		if not product.is_empty(): products[product] = id
+	redeemed = Entitlements.load_owned(redemption_path, products)
 	if not OS.has_feature("android") or not Engine.has_singleton("GodotGooglePlayBilling"): return
 	owned = Entitlements.load_owned(entitlement_path, products)
 	billing = BillingClient.new()
@@ -43,7 +46,20 @@ func _exit_tree() -> void:
 
 func can_replay(theme: String) -> bool:
 	var product := Themes.play_product(theme)
-	return product.is_empty() or owned.has(product)
+	return product.is_empty() or owned.has(product) or redeemed.has(product)
+
+func redeem(theme: String, code: String) -> Dictionary:
+	if theme != "christmas_joy" or code.strip_edges().to_upper() != "XMAS2627":
+		return {"ok": false, "message": "That code is not valid. Try again."}
+	var product := Themes.play_product(theme)
+	if not products.has(product): return {"ok": false, "message": "This theme is unavailable."}
+	var updated := redeemed.duplicate()
+	updated[product] = true
+	if not Entitlements.save_owned(redemption_path, updated):
+		return {"ok": false, "message": "Could not save the unlock. Please try again."}
+	redeemed = updated
+	changed.emit()
+	return {"ok": true, "message": "Theme unlocked."}
 
 func button_text(theme: String) -> String:
 	var product := Themes.play_product(theme)

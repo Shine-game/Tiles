@@ -32,6 +32,8 @@ const CoralLayer = preload("res://scripts/coral_visuals.gd")
 const Rules = preload("res://scripts/rules.gd")
 const Axes = preload("res://scripts/field_axes.gd")
 const Growth = preload("res://scripts/growth.gd")
+const OccupiedTileBackground = preload("res://scripts/occupied_tile_background.gd")
+var occupied_background: Node2D
 var tile_floor: ColorRect
 var vines_formations: Node2D
 var show_vine_formations := false
@@ -156,6 +158,13 @@ func _build_pattern(before: Array, after: Array) -> void:
 		occupied_platform = Platform.new()
 		add_child(occupied_platform)
 	occupied_platform.sync(_surface_board(after))
+	var background_path: String = profile.get("occupied_background", "")
+	if not background_path.is_empty() and occupied_background == null:
+		occupied_background = OccupiedTileBackground.new()
+		occupied_background.z_index = -1
+		add_child(occupied_background)
+	if occupied_background != null:
+		occupied_background.configure(after, Assets.texture(background_path) if not background_path.is_empty() else null)
 	_sync_blank_ground()
 	update_geometry()
 
@@ -369,6 +378,7 @@ func update_geometry() -> void:
 	if flush_frame:
 		pitch = side / board.size()
 		grid_inset = 0.0
+	if occupied_background != null: occupied_background.transform = _sprite_view_transform()
 	if vines_formations!=null and vines_formations.visible:vines_formations.transform=_sprite_view_transform()
 	if occupied_platform != null:
 		occupied_platform.configure(_point(Vector2.ZERO), pitch, Palette.platform_color(), coral_reef, 4.0 if clockwork else -1.0, true)

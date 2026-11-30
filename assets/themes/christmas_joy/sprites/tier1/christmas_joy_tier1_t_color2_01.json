@@ -1,0 +1,23 @@
+{
+  "schema": "tiles.junction-sprite.v1",
+  "image": "christmas_joy_tier1_t_color2_01.png",
+  "center": [
+    127,
+    127
+  ],
+  "scale": 1,
+  "orientation_by_mask": {
+    "14": {
+      "degrees": 0
+    },
+    "13": {
+      "degrees": 90
+    },
+    "11": {
+      "degrees": 180
+    },
+    "7": {
+      "degrees": 270
+    }
+  }
+}

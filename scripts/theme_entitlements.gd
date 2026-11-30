@@ -1,6 +1,7 @@
 extends RefCounted
 
 static func load_owned(path: String, products: Dictionary) -> Dictionary:
+	if not FileAccess.file_exists(path): return {}
 	var stored: Variant = JSON.parse_string(FileAccess.get_file_as_string(path))
 	var owned := {}
 	if stored is Array:

@@ -37,7 +37,7 @@ func load_sprite(path: String) -> Dictionary:
 	var data: Variant = JSON.parse_string(FileAccess.get_file_as_string(path))
 	if not data is Dictionary or data.get("schema") != "tiles.junction-sprite.v1": return _fail("Invalid junction metadata: " + path)
 	for key: String in data:
-		if key not in ["schema", "image", "center", "scale", "rotation", "source_color", "color_role"]: return _fail("Unknown junction field: " + key)
+		if key not in ["schema", "image", "center", "scale", "rotation", "source_color", "color_role", "orientation_by_mask"]: return _fail("Unknown junction field: " + key)
 	if not data.get("image") is String: return _fail("Junction needs an image")
 	var image_path := Assets.path_for(data.image, path.get_base_dir())
 	if not image_path.begins_with("res://"): return _fail("Junction artwork must be a project texture")
@@ -61,9 +61,27 @@ func load_sprite(path: String) -> Dictionary:
 		if not rotation.allowed_deg is Array or rotation.allowed_deg.is_empty() or not rotation.allowed_deg.all(func(n): return number(n)): return _fail("Expected a nonempty list of permitted angles")
 	if rotation.has("range_deg"):
 		if not rotation.range_deg is Array or rotation.range_deg.size() != 2 or not rotation.range_deg.all(func(n): return number(n)) or rotation.range_deg[0] > rotation.range_deg[1]: return _fail("Expected an ascending angle range")
+	var orientations: Variant = data.get("orientation_by_mask", {})
+	if not orientations is Dictionary: return _fail("Junction orientations must be an object")
+	var oriented := {}
+	for mask: String in orientations:
+		if not mask.is_valid_int() or int(mask) < 0 or int(mask) > 15: return _fail("Invalid junction neighbor mask")
+		var entry: Variant = orientations[mask]
+		if not entry is Dictionary or not number(entry.get("degrees")): return _fail("Junction orientation needs finite degrees")
+		for key: String in entry:
+			if key not in ["image", "degrees"]: return _fail("Unknown orientation field: " + key)
+		var variant := texture
+		if entry.has("image"):
+			if not entry.image is String: return _fail("Junction variant needs an image path")
+			var variant_path := Assets.path_for(entry.image, path.get_base_dir())
+			var issues := Assets.validate(variant_path)
+			if not issues.is_empty(): return {"ok": false, "errors": issues}
+			variant = Assets.resolve(variant_path)
+			if variant == null or variant.get_size() != size: return _fail("Junction variants must share the source canvas")
+		oriented[mask] = {"texture": variant, "degrees": float(entry.degrees)}
 	if data.get("color_role", "original") not in ["original", "opposite", "same"]: return _fail("Unknown junction color role")
 	if (data.has("source_color") or data.get("color_role", "original") != "original") and (not data.get("source_color") is String or not Color.html_is_valid(data.source_color)): return _fail("Palette treatment needs a valid source_color")
-	var record := {"ok": true, "path": path, "texture": texture, "size": size, "center": pivot, "scale": float(scale), "rotation": rotation, "revision": JSON.stringify(data).sha256_text(), "color_role": data.get("color_role", "original"), "source_color": Color(data.get("source_color", "ffffff"))}
+	var record := {"ok": true, "path": path, "texture": texture, "size": size, "center": pivot, "scale": float(scale), "rotation": rotation, "orientations": oriented, "revision": JSON.stringify(data).sha256_text(), "color_role": data.get("color_role", "original"), "source_color": Color(data.get("source_color", "ffffff"))}
 	_records[path] = record.duplicate(true)
 	return record
 
@@ -109,7 +127,8 @@ func prepare(model, theme: String, before: Array, settled: bool, preserve: bool,
 			next_events[previous_id].old = true
 			next_specs[previous_id] = specs[previous_id]
 	for cell: Vector2i in model.arrivals:
-		var shape := role(Topology.shape(Topology.neighbor_mask(model.board, cell)), config)
+		var mask := Topology.neighbor_mask(model.board, cell)
+		var shape := role(Topology.shape(mask), config)
 		if not loaded.has(shape): continue
 		var color := Topology.value(model.board, cell)
 		if shape in config.get("disabled_shapes_by_color", {}).get(str(color), []): continue
@@ -129,13 +148,20 @@ func prepare(model, theme: String, before: Array, settled: bool, preserve: bool,
 		var degrees := 0.0
 		if record.rotation.has("allowed_deg"): degrees = record.rotation.allowed_deg[rng.randi_range(0, record.rotation.allowed_deg.size() - 1)]
 		elif record.rotation.has("range_deg"): degrees = rng.randf_range(record.rotation.range_deg[0], record.rotation.range_deg[1])
+		if not record.orientations.is_empty():
+			if not record.orientations.has(str(mask)):
+				diagnostics.append("No junction orientation for mask " + str(mask))
+				return false
+			var orientation: Dictionary = record.orientations[str(mask)]
+			record.texture = orientation.texture
+			degrees = orientation.degrees
 		if not variation.is_empty(): degrees = variation.rotation_deg
 		# 100% uses one square of source canvas. No raster or artwork resampling.
 		var transform := Transform2D(deg_to_rad(degrees), Vector2(-1.0 if variation.get("flip_x", false) else 1.0, 1.0) * record.scale / maxf(record.size.x, record.size.y), 0.0, Vector2.ZERO)
 		transform.origin = Vector2(cell) + Vector2.ONE * 0.5 - transform.basis_xform(record.center)
 		var old := settled or (Topology.value(before, cell) == color and role(Topology.shape(Topology.neighbor_mask(before, cell)), config) == shape)
 		var start := maxf(at, float(model.arrivals[cell]))
-		var revision: String = record.revision + "/" + str(degrees)
+		var revision: String = record.revision + "/" + str(mask) + "/" + str(degrees)
 		if preserve and not settled and events.has(id) and events[id].revision == revision:
 			var previous: Dictionary = events[id]
 			if not previous.old and previous.start > at + (elapsed if restart else 0.0):

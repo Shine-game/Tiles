@@ -19,6 +19,7 @@ var prompt := Label.new()
 var ok_button := Button.new()
 var cancel_button := Button.new()
 var frame := BoardFrame.new()
+var extra_content: Control
 
 func _init() -> void:
 	visible = false
@@ -47,6 +48,11 @@ func _init() -> void:
 		hide()
 		canceled.emit())
 
+func set_extra_content(control: Control) -> void:
+	extra_content = control
+	content.add_child(control)
+	content.move_child(control, 1)
+
 func get_ok_button() -> Button:
 	return ok_button
 
@@ -74,7 +80,9 @@ func layout(view: Vector2, pad: float, requested_clearance: float, anchor_bottom
 		button_width = maxf(button_width, minimum.x)
 		button_height += maxf(56.0, minimum.y)
 	# Include the outer margins and a gap between each pair of rows.
-	var gaps := buttons.size() + 2
+	var extra_height := extra_content.get_combined_minimum_size().y if extra_content != null and extra_content.visible else 0.0
+	button_height += extra_height
+	var gaps := buttons.size() + 2 + (1 if extra_height > 0 else 0)
 	var clearance := clampf((width - 2 * rim - button_width) / 2, 0.0, requested_clearance)
 	var inner_width := maxf(1.0, width - 2 * (rim + clearance))
 	var font := prompt.get_theme_font("font")

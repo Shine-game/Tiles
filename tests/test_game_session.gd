@@ -19,6 +19,9 @@ func run() -> void:
 	var path := "/tmp/tiles-session-test-%d.json" % Time.get_ticks_usec()
 	Palette.select_theme("vines")
 	var scene = load("res://main.tscn").instantiate()
+	# This fixture explicitly exercises different active and pending presets.
+	scene.game = Game.new(9, -1, Game.Difficulty.DIFFICULT)
+	scene.difficulty = Game.Difficulty.DIFFICULT
 	scene.session_enabled = true
 	scene.session_store.path = path
 	root.add_child(scene)

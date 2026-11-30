@@ -63,6 +63,28 @@
         "same",
         "opposite"
       ]
+    },
+    "orientation_by_mask": {
+      "type": "object",
+      "propertyNames": {
+        "pattern": "^(?:[0-9]|1[0-5])$"
+      },
+      "additionalProperties": {
+        "type": "object",
+        "required": [
+          "degrees"
+        ],
+        "additionalProperties": false,
+        "properties": {
+          "degrees": {
+            "type": "number"
+          },
+          "image": {
+            "type": "string",
+            "minLength": 1
+          }
+        }
+      }
     }
   }
 }

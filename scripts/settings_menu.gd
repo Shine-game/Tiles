@@ -5,6 +5,7 @@ signal closed
 
 const InterfaceTheme = preload("res://scripts/interface_theme.gd")
 const Interface = preload("res://scripts/interface_palette.gd")
+const Themes = preload("res://scripts/pattern/theme_registry.gd")
 const Palette = preload("res://scripts/palette.gd")
 
 var pages: Dictionary
@@ -48,6 +49,9 @@ func layout(view_size: Vector2, anchor_bottom: float, pad: float, requested_clea
 	if page == "Themes":
 		var locked := options.filter(func(button: Button): return not can_replay.call(button.get_meta("theme_id")))
 		options = options.filter(func(button: Button): return can_replay.call(button.get_meta("theme_id")))
+		# Owned paid themes lead the selection; locked trials stay below the divider.
+		options.sort_custom(func(a: Button, b: Button):
+			return not Themes.play_product(a.get_meta("theme_id")).is_empty() and Themes.play_product(b.get_meta("theme_id")).is_empty())
 		if not locked.is_empty():
 			first_paid = locked[0]
 			options.append_array(locked)

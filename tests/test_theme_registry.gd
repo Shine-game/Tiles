@@ -21,7 +21,7 @@ func _initialize() -> void:
 	for installer in [Clock, Coral, Vines]: installer.install()
 	for id: String in Themes.ids():
 		check(Palette.select_theme(id) and Palette.theme_name() == Themes.label(id), "theme selection reads registry")
-		check(Palette.theme_version() == {"clockwork": "1.7", "vines": "1.8", "coral_reef": "3.1", "christmas_joy": "0.1.0"}[id], "Generative artwork has a distinct appearance version")
+		check(Palette.theme_version() == {"clockwork": "1.7", "vines": "1.8", "coral_reef": "3.1", "christmas_joy": "0.2.0"}[id], "Generative artwork has a distinct appearance version")
 		check(int(Palette.clockwork) + int(Palette.coral_reef) == (0 if Themes.profile(id).hooks.growth == "vines" else 1), "specialized flags are mutually exclusive views")
 		var profile := Themes.profile(id)
 		for family: String in profile.sets:

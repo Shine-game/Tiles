@@ -61,6 +61,9 @@ func _run() -> void:
 	root.size = Vector2i(720,1100)
 	Palette.select_theme("clockwork")
 	var scene = load("res://main.tscn").instantiate()
+	# This fixture explicitly exercises different active and pending presets.
+	scene.game = Game.new(9, -1, Game.Difficulty.DIFFICULT)
+	scene.difficulty = Game.Difficulty.DIFFICULT
 	root.add_child(scene)
 	for i in range(4): await process_frame
 	click(scene.palette_button)

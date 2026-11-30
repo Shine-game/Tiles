@@ -66,6 +66,8 @@ static func validate(data: Variant) -> Array:
 			if not core is String or (core != "" and not texture_file(core)): errors.append(id + ": invalid preview artwork")
 		if profile.get("environment") is Dictionary and profile.environment.has("background"):
 			if not texture_file(profile.environment.background): errors.append(id + ": invalid background artwork")
+		if profile.has("occupied_background") and not texture_file(profile.occupied_background):
+			errors.append(id + ": invalid occupied-cell background artwork")
 		if profile.get("hooks") is Dictionary:
 			for kind: String in ["growth", "environment"]:
 				if profile.hooks.get(kind) not in HOOKS: errors.append(id + ": unknown " + kind + " hook")

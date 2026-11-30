@@ -119,3 +119,21 @@ on both paths, at 250%, centered and unrotated. Isolated and open endpoint cores
 use a single basic line stone at 100%. A shared core replaces the generated
 cell-centered base at those cells, avoiding duplicate stones; junction growth
 continues underneath. Legacy rake centerpieces are suppressed.
+
+## Connection-oriented artwork
+
+Optional `orientation_by_mask` replaces random rotation for directional artwork.
+Keys are same-color neighbor masks: up=1, right=2, down=4, left=8. Each entry
+specifies `degrees` (clockwise) and optionally an alternate `image` on the same
+canvas. The loader validates and caches all variants before drawing. The center
+and scale apply to every variant. Missing orientations fail with a diagnostic.
+
+Christmas uses full 255×255 canvases at scale 1, center `[127,127]`. Snow bend
+artwork is authored right/down; T artwork is authored left/right/down. Timber
+bends use `_01` (right) for up/right and right/down; `_02` (left) for up/left and
+left/down, rotated as specified in their sidecar. Core metadata is unchanged and
+only handles isolated cells and open endpoints; straight interiors have no core.
+
+An optional theme-profile `occupied_background` texture fills occupied squares
+under the connection and junction artwork. Empty cells stay untouched, including
+in gallery captures. Add the source texture to the theme manifest as usual.

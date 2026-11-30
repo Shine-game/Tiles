@@ -33,6 +33,7 @@ const PaletteChoice = preload("res://scripts/palette_choice.gd")
 const Gallery = preload("res://scripts/gallery.gd")
 const GalleryPanel = preload("res://scripts/gallery_panel.gd")
 const Frame = preload("res://scripts/board_frame.gd")
+const RedeemCodeDialog = preload("res://scripts/redeem_code_dialog.gd")
 const ThemeStore = preload("res://scripts/theme_store.gd")
 const ChristmasIcon = preload("res://scripts/christmas_tree_icon.gd")
 const ThemeTile = preload("res://scripts/theme_tile.gd")
@@ -40,7 +41,7 @@ var MENU_THEMES := Themes.menu_labels()
 const ColorMark = preload("res://scripts/color_mark.gd")
 const ActionIcon = preload("res://scripts/action_icon.gd")
 const SymmetryIcon = preload("res://scripts/symmetry_icon.gd")
-var game = Game.new()
+var game = Game.new(9, -1, Game.Difficulty.EASY)
 # Script-driven tests/render tools opt in explicitly with a temporary session path.
 var session_enabled := Session.autosave_enabled(OS.get_cmdline_args())
 var session_store = Session.new()
@@ -111,6 +112,9 @@ var theme_games: Dictionary = {}
 var theme_game_directory := "user://theme_games"
 var store_dialog: MenuConfirmation
 var buy_theme_button: Button
+var redeem_theme_button: Button
+var redeem_dialog: RedeemCodeDialog
+var redeem_theme := ""
 var difficulty_options: Array = []
 var settings_options: Array = []
 var director_toggle: Button
@@ -134,7 +138,7 @@ var game_over_message: Label
 var pending_change: Callable
 var themed_buttons: Array = []
 var reef_background: ColorRect
-var difficulty: Game.Difficulty = Game.Difficulty.DIFFICULT
+var difficulty: Game.Difficulty = Game.Difficulty.EASY
 
 func _ready() -> void:
 	var restored: Dictionary = session_store.load_state() if session_enabled else {}
@@ -351,6 +355,9 @@ func _build_interface() -> void:
 	confirmation.canceled.connect(func(): pending_change = Callable())
 	add_child(confirmation)
 	add_child(store_dialog)
+	add_child(redeem_dialog)
+	redeem_dialog.visibility_changed.connect(_update_confirmation_blocker)
+	themed_buttons.append_array([redeem_dialog.get_ok_button(), redeem_dialog.get_cancel_button()])
 	add_child(theme_store)
 	store_dialog.visibility_changed.connect(_update_confirmation_blocker)
 	themed_buttons.append_array([store_dialog.get_ok_button(), store_dialog.get_cancel_button()])
@@ -439,8 +446,10 @@ func _layout() -> void:
 		_set_rect(right_buttons[i], Rect2(controls_right, row_y, control_side, control_side))
 	_set_rect(piece_view, Rect2(preview_left, top, preview_width, header_height))
 	_set_rect(game_over_message, piece_view.get_rect())
-	var buy_height := minf(header_height, 56.0)
-	_set_rect(buy_theme_button, Rect2(preview_left, top + (header_height - buy_height) / 2, preview_width, buy_height))
+	var buy_height := minf((header_height - 8.0) / 2, 56.0)
+	var purchase_top := top + (header_height - 2 * buy_height - 8.0) / 2
+	_set_rect(buy_theme_button, Rect2(preview_left, purchase_top, preview_width, buy_height))
+	_set_rect(redeem_theme_button, Rect2(preview_left, purchase_top + buy_height + 8.0, preview_width, buy_height))
 	var board_top := top + header_height + float(layout.upper_gap)
 	_set_rect(board_view, Rect2(left, board_top, side, side))
 	board_view.update_geometry()
@@ -571,7 +580,7 @@ func _drag_to(point: Vector2) -> void:
 	_preview()
 
 func _pick_piece(point: Vector2) -> Dictionary:
-	if game.over or dragging or confirmation.visible or store_dialog.visible or palette_menu.visible or gallery_panel.visible or erase_mode or saving: return {}
+	if game.over or dragging or confirmation.visible or store_dialog.visible or redeem_dialog.visible or palette_menu.visible or gallery_panel.visible or erase_mode or saving: return {}
 	for control: Control in _controls():
 		if control.visible and control.get_global_rect().has_point(point): return {}
 	var hit: Vector2i = floating_piece.cell_at(point) if has_hover else Vector2i(-1,-1)
@@ -633,7 +642,7 @@ func _erase_cell_at(point: Vector2) -> Vector2i:
 
 func _input(event: InputEvent) -> void:
 	if introduction != null: return
-	if confirmation.visible or store_dialog.visible:
+	if confirmation.visible or store_dialog.visible or redeem_dialog.visible:
 		piece_gesture.cancel()
 		return
 	if saving:
@@ -860,6 +869,12 @@ func _build_settings() -> void:
 	buy_theme_button.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
 	buy_theme_button.z_index = 50
 	buy_theme_button.hide()
+	redeem_theme_button = _button("Redeem code", _open_redemption)
+	redeem_theme_button.z_index = 50
+	redeem_theme_button.hide()
+	redeem_dialog = RedeemCodeDialog.new()
+	redeem_dialog.z_index = 300
+	redeem_dialog.confirmed.connect(_redeem_code)
 
 	for level in range(3):
 		difficulty_options.append(_menu_button(["Easy", "Moderate", "Hard"][level], _set_difficulty_preset.bind(level)))
@@ -980,7 +995,7 @@ func _store_notice(message: String) -> void:
 	_layout_confirmation(clampf(size.x * 0.025, 6, 14))
 
 func _update_confirmation_blocker() -> void:
-	confirmation_blocker.visible = confirmation.visible or store_dialog.visible
+	confirmation_blocker.visible = confirmation.visible or store_dialog.visible or redeem_dialog.visible
 
 func _settings_clearance() -> float:
 	var pixel_scale := maxf(0.001, get_viewport().get_stretch_transform().x.length())
@@ -995,11 +1010,24 @@ func _trial_finished() -> bool:
 func _update_purchase_controls() -> void:
 	var theme := Palette.theme_id()
 	buy_theme_button.visible = introduction == null and not palette_menu.visible and _trial_finished()
+	redeem_theme_button.visible = buy_theme_button.visible
 	buy_theme_button.disabled = not theme_store.can_check_out(theme)
 	buy_theme_button.text = theme_store.button_text(theme)
 	replay_button.disabled = _trial_active()
 	size_picker.disabled = _trial_active()
 	gameplay_options[0].disabled = _trial_active()
+
+func _open_redemption() -> void:
+	if not _trial_finished(): return
+	redeem_theme = Palette.theme_id()
+	redeem_dialog.begin()
+	_layout_confirmation(clampf(size.x * 0.025, 6, 14))
+
+func _redeem_code() -> void:
+	var result := theme_store.redeem(redeem_theme, redeem_dialog.code())
+	if not result.ok:
+		redeem_dialog.show_error(result.message)
+		_layout_confirmation(clampf(size.x * 0.025, 6, 14))
 
 func _store_changed() -> void:
 	if not session_ready: return
@@ -1078,7 +1106,7 @@ func _refresh_menu_style() -> void:
 	palette_menu.add_theme_stylebox_override("panel", menu_style)
 
 func _layout_confirmation(pad: float) -> void:
-	for dialog: MenuConfirmation in [confirmation, store_dialog]:
+	for dialog: MenuConfirmation in [confirmation, store_dialog, redeem_dialog]:
 		if dialog.visible:
 			dialog.layout(size, pad, _settings_clearance(), palette_button.get_rect().end.y)
 
@@ -1099,6 +1127,7 @@ func _refresh_theme() -> void:
 	theme = InterfaceTheme.build()
 	confirmation.theme = theme
 	store_dialog.theme = theme
+	redeem_dialog.theme = theme
 	game_over_message.add_theme_font_override("font", InterfaceTheme.FONT)
 	game_over_message.add_theme_font_size_override("font_size", InterfaceTheme.FONT_SIZE)
 	game_over_message.add_theme_color_override("font_color", Interface.text())
@@ -1291,7 +1320,7 @@ func _choose_palette(index: int) -> void:
 
 func _unhandled_key_input(event: InputEvent) -> void:
 	if event is InputEventKey and event.pressed and not event.echo:
-		if saving or confirmation.visible or store_dialog.visible:
+		if saving or confirmation.visible or store_dialog.visible or redeem_dialog.visible:
 			return
 		if gallery_panel.visible:
 			if event.keycode == KEY_ESCAPE:

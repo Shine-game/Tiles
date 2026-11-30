@@ -371,7 +371,7 @@
       "name": "Christmas joy",
       "menu_name": "Christmas joy",
       "menu_rank": 100,
-      "version": "0.1.0",
+      "version": "0.2.0",
       "colors": [
         "27705A",
         "A94743"
@@ -445,6 +445,18 @@
           "core": {
             "1": "res://assets/themes/christmas_joy/sprites/tier1/christmas_joy_tier1_end_color1_01.json",
             "2": "res://assets/themes/christmas_joy/sprites/tier1/christmas_joy_tier1_end_color2_01.json"
+          },
+          "bend": {
+            "1": "res://assets/themes/christmas_joy/sprites/tier1/christmas_joy_tier1_bend_color1_01.json",
+            "2": "res://assets/themes/christmas_joy/sprites/tier1/christmas_joy_tier1_bend_color2_01.json"
+          },
+          "t": {
+            "1": "res://assets/themes/christmas_joy/sprites/tier1/christmas_joy_tier1_t_color1_01.json",
+            "2": "res://assets/themes/christmas_joy/sprites/tier1/christmas_joy_tier1_t_color2_01.json"
+          },
+          "cross": {
+            "1": "res://assets/themes/christmas_joy/sprites/tier1/christmas_joy_tier1_cross_color1_01.json",
+            "2": "res://assets/themes/christmas_joy/sprites/tier1/christmas_joy_tier1_cross_color2_01.json"
           }
         }
       },
@@ -461,7 +473,8 @@
       },
       "manifest": "res://assets/themes/christmas_joy/manifest.json",
       "vine_formations": false,
-      "play_product": "christmas_joy"
+      "play_product": "christmas_joy",
+      "occupied_background": "res://assets/themes/christmas_joy/sprites/tier0/christmas_joy_tier0_ground_color0_01.png"
     }
   },
   "shared_manifest": "res://assets/shared/manifest.json"

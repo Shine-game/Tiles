@@ -55,8 +55,22 @@
         "core": {
           "1": "res://assets/themes/christmas_joy/sprites/tier1/christmas_joy_tier1_end_color1_01.json",
           "2": "res://assets/themes/christmas_joy/sprites/tier1/christmas_joy_tier1_end_color2_01.json"
+        },
+        "bend": {
+          "1": "res://assets/themes/christmas_joy/sprites/tier1/christmas_joy_tier1_bend_color1_01.json",
+          "2": "res://assets/themes/christmas_joy/sprites/tier1/christmas_joy_tier1_bend_color2_01.json"
+        },
+        "t": {
+          "1": "res://assets/themes/christmas_joy/sprites/tier1/christmas_joy_tier1_t_color1_01.json",
+          "2": "res://assets/themes/christmas_joy/sprites/tier1/christmas_joy_tier1_t_color2_01.json"
+        },
+        "cross": {
+          "1": "res://assets/themes/christmas_joy/sprites/tier1/christmas_joy_tier1_cross_color1_01.json",
+          "2": "res://assets/themes/christmas_joy/sprites/tier1/christmas_joy_tier1_cross_color2_01.json"
         }
       }
-    }
+    },
+    "version": "0.2.0",
+    "occupied_background": "res://assets/themes/christmas_joy/sprites/tier0/christmas_joy_tier0_ground_color0_01.png"
   }
 }
