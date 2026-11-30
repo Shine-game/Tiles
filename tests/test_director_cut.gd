@@ -4,6 +4,7 @@ const Game = preload("res://scripts/game.gd")
 const Rules = preload("res://scripts/rules.gd")
 const Palette = preload("res://scripts/palette.gd")
 const SAVE := "user://director-cut-test.json"
+const STAGE := "user://director-cut-test-stage.json"
 var failures := 0
 
 func _initialize() -> void:
@@ -29,6 +30,7 @@ func run() -> void:
 	var game_scene = load("res://main.tscn").instantiate()
 	Palette.select_theme("vines")
 	game_scene.session_store.path = SAVE
+	game_scene.director_store.path = STAGE
 	root.add_child(game_scene)
 	game_scene.session_enabled = true
 	game_scene._autosave()
@@ -78,9 +80,49 @@ func run() -> void:
 		check(staging.offer_piece("Dot") and staging.place([Vector2i.ZERO], Vector2i(i, 0)).ok and staging.erase(Vector2i(i, 0)), "Erase is unlimited")
 	check(staging.undo_left == 3 and staging.skip_left == 3 and staging.erase_left == 3, "Staging actions never spend jokers")
 
+	# Record more placements than the regular save's three-undo limit.
+	for x in range(1, 5):
+		game_scene.game.offer_piece("Dot")
+		check(game_scene.game.place([Vector2i.ZERO], Vector2i(x, 8)).ok, "Add a placement to the persisted undo history")
+	game_scene.board_view.show_settled(game_scene.game.board)
+	game_scene.cells = game_scene._offered_cells()
+	game_scene._clear_selection()
+	game_scene._refresh_and_save()
+	var staged_anchor := Vector2i(3, 2)
+	tap(cell_center(game_scene, staged_anchor))
+	var saved_cells: Array = game_scene.cells.duplicate()
+	var saved_board: Array = game_scene.game.board.duplicate(true)
+	var saved_history: Array = game_scene.game.history.duplicate(true)
+	check(game_scene.has_hover and game_scene.selected == staged_anchor, "The recording position includes a staged piece")
+	check(FileAccess.get_file_as_string(SAVE) == regular_save, "Director’s Cut still saves separately")
 	game_scene.queue_free()
 	await process_frame
-	for path in [SAVE, SAVE + ".bak"]:
+
+	game_scene = launch_saved_game()
+	check(game_scene.game.director_cut and Palette.theme_id() == "coral_reef", "Reopening after active staging returns to Director’s Cut")
+	check(game_scene.game.board == saved_board and game_scene.game.history == saved_history, "The staged board and full undo history survive reopening")
+	check(game_scene.has_hover and game_scene.selected == staged_anchor and game_scene.cells == saved_cells, "Reopening restores the positioned offer for recording")
+	game_scene._toggle_director_cut()
+	check(not game_scene.game.director_cut and game_scene.game.board == regular.board, "Exiting Director’s Cut still restores the regular game after reopening")
+	game_scene.queue_free()
+	await process_frame
+
+	game_scene = launch_saved_game()
+	check(not game_scene.game.director_cut, "Reopening after exiting Director’s Cut starts in regular play")
+	game_scene._toggle_director_cut()
+	check(game_scene.game.director_cut and game_scene.game.board == saved_board and game_scene.selected == staged_anchor, "The saved stage is still available")
+	game_scene.queue_free()
+	await process_frame
+	for path in [SAVE, SAVE + ".bak", STAGE, STAGE + ".bak"]:
 		DirAccess.remove_absolute(path)
 	print("Director’s Cut: %d failures" % failures)
 	quit(1 if failures else 0)
+
+func launch_saved_game():
+	Palette.select_theme("vines")
+	var scene = load("res://main.tscn").instantiate()
+	scene.session_enabled = true
+	scene.session_store.path = SAVE
+	scene.director_store.path = STAGE
+	root.add_child(scene)
+	return scene

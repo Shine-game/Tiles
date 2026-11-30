@@ -3,7 +3,14 @@ extends RefCounted
 const Game = preload("res://scripts/game.gd")
 const Rules = preload("res://scripts/rules.gd")
 const Themes = preload("res://scripts/pattern/theme_registry.gd")
+const GAME_SCHEMA := "tiles.session.v1"
+const DIRECTOR_SCHEMA := "tiles.director.v1"
 var path := "user://game_state.json"
+var director_cut: bool
+
+func _init(staging: bool = false) -> void:
+	director_cut = staging
+	if staging: path = "user://director_cut_state.json"
 
 static func autosave_enabled(arguments: PackedStringArray) -> bool:
 	return "--script" not in arguments and "-s" not in arguments
@@ -43,7 +50,7 @@ static func pack(game) -> Dictionary:
 		"difficulty":game.difficulty,"lost":game.lost,"undo":game.undo_left,"skip":game.skip_left,"erase":game.erase_left,
 		"history":history,"seed":str(game.rng.seed),"rng_state":str(game.rng.state)}
 
-static func valid_game(data) -> bool:
+static func valid_game(data, staging: bool = false) -> bool:
 	if not data is Dictionary: return false
 	var board = data.get("board")
 	if not board is Array or board.size() not in [9,11]: return false
@@ -62,7 +69,7 @@ static func valid_game(data) -> bool:
 	for field: String in ["seed","rng_state"]:
 		if not data.get(field) is String or not data[field].is_valid_int(): return false
 	var history = data.get("history")
-	if not history is Array or history.size()>3: return false
+	if not history is Array or history.size() > (10000 if staging else 3): return false
 	for step in history:
 		if not step is Dictionary or not step.get("name") is String: return false
 		if step.name not in Rules.PIECES or not valid_shape(step.get("cells"),step.name): return false
@@ -71,8 +78,8 @@ static func valid_game(data) -> bool:
 			if int(step.anchor[0])+int(cell[0])>=n or int(step.anchor[1])+int(cell[1])>=n: return false
 	return true
 
-static func unpack(data: Dictionary):
-	var game = Game.new(data.board.size(),int(data.seed),int(data.difficulty))
+static func unpack(data: Dictionary, staging: bool = false):
+	var game = Game.new(data.board.size(),int(data.seed),int(data.difficulty), [], staging)
 	game.board = data.board.map(func(row):return row.map(func(value):return int(value)))
 	game.queue = data.queue.duplicate()
 	game.index = int(data.index)
@@ -90,15 +97,21 @@ static func unpack(data: Dictionary):
 	game._refresh_over()
 	return game
 
-static func valid(data) -> bool:
-	if not data is Dictionary or data.get("schema") != "tiles.session.v1": return false
-	if data.get("theme","") not in Themes.ids() or not valid_game(data.get("game")): return false
+static func valid(data, staging: bool = false) -> bool:
+	var schema := DIRECTOR_SCHEMA if staging else GAME_SCHEMA
+	if not data is Dictionary or data.get("schema") != schema: return false
+	if data.get("theme","") not in Themes.ids() or not valid_game(data.get("game"), staging): return false
 	if not number(data.get("palette"),0,4) or not number(data.get("preset_size"),9,11) or int(data.preset_size) not in [9,11]: return false
 	if not number(data.get("preset_difficulty"),0,2) or not data.get("axes") is bool: return false
 	if not data.get("hover") is bool or not data.get("tray_moved") is bool or not vector(data.get("selected"),-100000,100000): return false
 	var name: String = data.game.queue[int(data.game.index)]
 	# Finished games have no offered piece to display.
 	var offered = data.get("offered")
+	if staging:
+		if not data.get("active") is bool or not data.get("erase_mode") is bool or not data.get("saved_fingerprint") is String: return false
+		var restored = data.get("restored_cells")
+		if not restored is Array or (not restored.is_empty() and not valid_shape(restored, name)): return false
+		return valid_shape(offered, name) and valid_art(data.get("art", {}), data.game.board.size())
 	if not valid_art(data.get("art",{}),data.game.board.size()): return false
 	if offered is Array and offered.is_empty() and (data.game.lost or name.is_empty() or not data.game.board.any(func(row):return row.has(0))): return true
 	return valid_shape(offered,name)
@@ -121,12 +134,12 @@ func load_state() -> Dictionary:
 		var file := FileAccess.open(candidate,FileAccess.READ)
 		if file == null or file.get_length()>2000000: continue
 		var parser := JSON.new()
-		if parser.parse(file.get_as_text()) == OK and valid(parser.data):
+		if parser.parse(file.get_as_text()) == OK and valid(parser.data, director_cut):
 			return parser.data
 	return {}
 
 func save_state(data: Dictionary) -> bool:
-	if not valid(data): return false
+	if not valid(data, director_cut): return false
 	var target := ProjectSettings.globalize_path(path)
 	if DirAccess.make_dir_recursive_absolute(target.get_base_dir()) != OK: return false
 	var temporary := target+".tmp"

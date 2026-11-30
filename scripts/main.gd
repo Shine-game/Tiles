@@ -44,6 +44,7 @@ var game = Game.new()
 # Script-driven tests/render tools opt in explicitly with a temporary session path.
 var session_enabled := Session.autosave_enabled(OS.get_cmdline_args())
 var session_store = Session.new()
+var director_store = Session.new(true)
 var session_ready := false
 var cells: Array = []
 var has_hover := false
@@ -150,12 +151,13 @@ func _ready() -> void:
 		cells = _offered_cells()
 	else:
 		_restore_play_surface(restored)
+	_load_director_state()
 	resized.connect(_layout)
 	session_ready = true
 	_refresh_theme()
 	_layout()
 	_refresh_and_save()
-	if session_enabled and Themes.play_product(Palette.theme_id()).is_empty():
+	if session_enabled and not game.director_cut and Themes.play_product(Palette.theme_id()).is_empty():
 		_maybe_introduction.call_deferred(not restored.is_empty())
 
 func _maybe_introduction(returning_player: bool) -> void:
@@ -218,12 +220,13 @@ func _play_snapshot() -> Dictionary:
 		"art":board_view.session_art_state(),"offered":Session.encode_cells(cells),"hover":has_hover,"tray_moved":tray_moved,"selected":[selected.x,selected.y]}
 
 func _autosave() -> bool:
-	if not session_ready or game.director_cut: return true
+	if not session_ready: return true
+	if game.director_cut: return _save_director_state(true)
 	var theme := Palette.theme_id()
 	var paid := not Themes.play_product(theme).is_empty()
 	if not session_enabled and not paid: return true
 	var data := _play_snapshot()
-	data.merge({"schema":"tiles.session.v1", "game":Session.pack(game)})
+	data.merge({"schema":Session.GAME_SCHEMA, "game":Session.pack(game)})
 	if paid:
 		theme_games[theme] = data.duplicate(true)
 		if session_enabled and not _theme_session(theme).save_state(data):
@@ -593,7 +596,7 @@ func _consume_gesture(result: Dictionary) -> void:
 		if result.tap:
 			tray_moved = true
 			_move_piece_to(result.grabbed)
-			_refresh()
+			_refresh_and_save()
 		return
 	if result.tool == "erase":
 		if result.released:
@@ -737,6 +740,7 @@ func _toggle_erase() -> void:
 	erase_target = Vector2i(-1, -1)
 	dragging = false
 	_refresh()
+	if game.director_cut: _autosave()
 
 func _erase(cell: Vector2i) -> void:
 	var result := _request_player_action("erase",{"cell":cell})
@@ -1156,7 +1160,7 @@ func _select_theme(id: String) -> void:
 		board_view.show_settled(game.board)
 		_refresh_theme()
 		_layout()
-		_refresh()
+		_refresh_and_save()
 		return
 	var previous := Palette.theme_id()
 	if previous == id and _trial_active(): return
@@ -1186,6 +1190,27 @@ func _request_difficulty(level: int) -> void:
 		difficulty = level as Game.Difficulty
 		_reset())
 
+func _load_director_state() -> void:
+	if not session_enabled: return
+	var state: Dictionary = director_store.load_state()
+	if state.is_empty(): return
+	var staged_game = Session.unpack(state.game, true)
+	staged_game.restored_cells = Session.decode_cells(state.restored_cells)
+	director_play = {"game": staged_game, "surface": state, "saved": state.saved_fingerprint, "erase": state.erase_mode}
+	if state.active and theme_store.can_replay(state.theme):
+		regular_play = _stage_snapshot()
+		_resume_stage(director_play)
+
+func _save_director_state(active: bool) -> bool:
+	if not session_enabled: return true
+	var state := _play_snapshot()
+	state.merge({"schema": Session.DIRECTOR_SCHEMA, "game": Session.pack(game),
+		"active": active, "erase_mode": erase_mode, "saved_fingerprint": saved_fingerprint,
+		"restored_cells": Session.encode_cells(game.restored_cells)})
+	if director_store.save_state(state): return true
+	push_warning("Could not save Director’s Cut.")
+	return false
+
 func _stage_snapshot() -> Dictionary:
 	return {"game": game, "surface": _play_snapshot(), "saved": saved_fingerprint, "erase": erase_mode}
 
@@ -1205,6 +1230,7 @@ func _toggle_director_cut() -> void:
 	palette_menu.close()
 	gameplay_edits.clear()
 	if game.director_cut:
+		_save_director_state(false)
 		director_play = _stage_snapshot()
 		_resume_stage(regular_play)
 		regular_play.clear()
@@ -1324,6 +1350,7 @@ func _complete_design_save(result: Dictionary, fingerprint: String, session_id: 
 	result.session_id = session_id
 	if result.ok and game.get_instance_id() == session_id and _design_fingerprint() == fingerprint:
 		saved_fingerprint = fingerprint
+		if game.director_cut: _autosave()
 	_refresh()
 	if not result.ok and result.status not in ["cancelled","unavailable"] and introduction == null:
 		_show_design_save_failure()
