@@ -112,6 +112,9 @@ var store_dialog: MenuConfirmation
 var buy_theme_button: Button
 var difficulty_options: Array = []
 var settings_options: Array = []
+var director_toggle: Button
+var regular_play: Dictionary = {}
+var director_play: Dictionary = {}
 var menu_close: Button
 var back_button: Button
 var vine_colors_button: Button
@@ -165,7 +168,7 @@ func _maybe_introduction(returning_player: bool) -> void:
 	_start_introduction(progress.lesson_id,progress.checkpoint)
 
 func _start_introduction(lesson_id: String = "rotate", checkpoint: String = "") -> void:
-	if introduction != null: return
+	if introduction != null or game.director_cut: return
 	if _trial_active():
 		_store_notice("Switch to a free or owned theme to start the tutorial.")
 		return
@@ -209,14 +212,18 @@ func _load_theme_game(theme: String) -> Dictionary:
 	var restored: Dictionary = _theme_session(theme).load_state() if session_enabled else {}
 	return restored if restored.get("theme") == theme else {}
 
+func _play_snapshot() -> Dictionary:
+	return {"theme":Palette.theme_id(),"palette":Palette.selected_index,
+		"preset_size":requested_size,"preset_difficulty":difficulty,"axes":board_view.show_axes,
+		"art":board_view.session_art_state(),"offered":Session.encode_cells(cells),"hover":has_hover,"tray_moved":tray_moved,"selected":[selected.x,selected.y]}
+
 func _autosave() -> bool:
-	if not session_ready: return true
+	if not session_ready or game.director_cut: return true
 	var theme := Palette.theme_id()
 	var paid := not Themes.play_product(theme).is_empty()
 	if not session_enabled and not paid: return true
-	var data := {"schema":"tiles.session.v1","theme":theme,"palette":Palette.selected_index,
-		"game":Session.pack(game),"preset_size":requested_size,"preset_difficulty":difficulty,"axes":board_view.show_axes,
-		"art":board_view.session_art_state(),"offered":Session.encode_cells(cells),"hover":has_hover,"tray_moved":tray_moved,"selected":[selected.x,selected.y]}
+	var data := _play_snapshot()
+	data.merge({"schema":"tiles.session.v1", "game":Session.pack(game)})
 	if paid:
 		theme_games[theme] = data.duplicate(true)
 		if session_enabled and not _theme_session(theme).save_state(data):
@@ -542,7 +549,7 @@ func _move_piece_to(anchor: Vector2i) -> void:
 	# across separate drags and until it is placed, skipped or reset.
 	if board_anchors.has_point(anchor):
 		piece_on_board = true
-	var allowed := board_anchors if piece_on_board else _moving_zone_anchors(cells)
+	var allowed := board_anchors if piece_on_board or game.director_cut else _moving_zone_anchors(cells)
 	if not allowed.has_area():
 		return
 	selected = anchor.clamp(allowed.position, allowed.end - Vector2i.ONE)
@@ -571,13 +578,23 @@ func _pick_gesture_target(point: Vector2) -> Dictionary:
 	if erase_mode and board_view.get_global_rect().has_point(point):
 		erase_target = _erase_cell_at(point)
 		return {"cell":erase_target,"tool":"erase"}
-	return _pick_piece(point)
+	var piece := _pick_piece(point)
+	if piece.is_empty() and game.director_cut and not cells.is_empty():
+		var cell := _erase_cell_at(point)
+		if _board_anchors(cells).has_point(cell): return {"cell":cell, "tool":"position"}
+	return piece
 
 func _start_drag(point: Vector2, id: int) -> bool:
 	return piece_gesture.begin(point,id,_pick_piece(point))
 
 func _consume_gesture(result: Dictionary) -> void:
 	if result.is_empty(): return
+	if result.tool == "position":
+		if result.tap:
+			tray_moved = true
+			_move_piece_to(result.grabbed)
+			_refresh()
+		return
 	if result.tool == "erase":
 		if result.released:
 			if not result.canceled and _erase_cell_at(result.point) == result.grabbed: _erase(result.grabbed)
@@ -687,7 +704,7 @@ func _transform_offer(transformed: Array) -> void:
 		var held_index := cells.find(grabbed_cell) if dragging else -1
 		if held_index >= 0:
 			anchor += grabbed_cell - Vector2i(transformed[held_index])
-		if not piece_on_board and not _board_anchors(transformed).has_point(anchor) and not _moving_zone_anchors(transformed).has_area():
+		if not game.director_cut and not piece_on_board and not _board_anchors(transformed).has_point(anchor) and not _moving_zone_anchors(transformed).has_area():
 			return
 		cells = transformed
 		if held_index >= 0:
@@ -714,7 +731,7 @@ func _toggle_erase() -> void:
 	if introduction != null:
 		introduction.joker_action("erase")
 		return
-	if saving or _trial_finished() or game.erase_left <= 0 or not game.board.any(func(row: Array): return row.any(func(value): return value != 0)):
+	if saving or _trial_finished() or (not game.director_cut and game.erase_left <= 0) or not game.board.any(func(row: Array): return row.any(func(value): return value != 0)):
 		return
 	erase_mode = not erase_mode
 	erase_target = Vector2i(-1, -1)
@@ -760,7 +777,7 @@ func _reset(board_size: int = -1, level: int = -1) -> void:
 	palette_menu.hide()
 	gameplay_edits.clear()
 	erase_mode = false
-	game = Game.new(requested_size if board_size < 0 else board_size, -1, difficulty if level < 0 else level)
+	game = Game.new(requested_size if board_size < 0 else board_size, -1, difficulty if level < 0 else level, [], game.director_cut)
 	board_view.show_settled(game.board)
 	cells = _offered_cells()
 	size_picker.text = "%d × %d" % [requested_size, requested_size]
@@ -801,6 +818,8 @@ func _build_settings() -> void:
 	menu_close.tooltip_text = "Close"
 	for page: String in ["Themes", "Gameplay", "Gallery", "Audio", "Tutorial"]:
 		settings_options.append(_menu_button(page, _open_gallery if page == "Gallery" else (_start_introduction if page == "Tutorial" else _show_menu.bind(page))))
+	director_toggle = _menu_button("Director’s Cut", _toggle_director_cut)
+	settings_options.append(director_toggle)
 	for id: String in MENU_THEMES:
 		var option := _menu_button(MENU_THEMES[id], _review_new_game.bind(id))
 		option.set_meta("theme_id", id)
@@ -1023,6 +1042,7 @@ func _layout_palette_menu(pad: float) -> void:
 
 func _update_settings_labels() -> void:
 	new_button.text = "Start"
+	director_toggle.text = "Exit Director’s Cut" if game.director_cut else "Director’s Cut"
 	var edited_difficulty: int = gameplay_edits.get("difficulty", difficulty)
 	var edited_size: int = gameplay_edits.get("size", requested_size)
 	gameplay_options[0].text = "Difficulty: " + ["Easy", "Moderate", "Hard"][edited_difficulty]
@@ -1109,6 +1129,9 @@ func _confirm_new_game(_message: String, action: Callable) -> void:
 
 func _request_theme(id: String) -> void:
 	if id not in MENU_THEMES: return
+	if game.director_cut:
+		_select_theme(id)
+		return
 	var current := Palette.theme_id()
 	if id == current:
 		if not Themes.play_product(id).is_empty(): _close_menu()
@@ -1124,6 +1147,17 @@ func _request_theme(id: String) -> void:
 
 func _select_theme(id: String) -> void:
 	if id not in MENU_THEMES: return
+	if game.director_cut:
+		if not theme_store.can_replay(id):
+			_store_notice("Open this theme in regular play to try or purchase it.")
+			return
+		Palette.select_theme(id)
+		palette_menu.close()
+		board_view.show_settled(game.board)
+		_refresh_theme()
+		_layout()
+		_refresh()
+		return
 	var previous := Palette.theme_id()
 	if previous == id and _trial_active(): return
 	if not Themes.play_product(previous).is_empty() and not _autosave():
@@ -1151,6 +1185,48 @@ func _request_difficulty(level: int) -> void:
 	_confirm_new_game("Switch to %s and start a new game?" % ["Easy", "Moderate", "Difficult"][level], func():
 		difficulty = level as Game.Difficulty
 		_reset())
+
+func _stage_snapshot() -> Dictionary:
+	return {"game": game, "surface": _play_snapshot(), "saved": saved_fingerprint, "erase": erase_mode}
+
+func _resume_stage(stage: Dictionary) -> void:
+	game = stage.game
+	var surface: Dictionary = stage.surface
+	Palette.select_theme(surface.theme)
+	Palette.select(int(surface.palette))
+	requested_size = int(surface.preset_size)
+	difficulty = int(surface.preset_difficulty) as Game.Difficulty
+	saved_fingerprint = stage.saved
+	erase_mode = stage.erase
+	_restore_play_surface(surface)
+
+func _toggle_director_cut() -> void:
+	if saving or introduction != null: return
+	palette_menu.close()
+	gameplay_edits.clear()
+	if game.director_cut:
+		director_play = _stage_snapshot()
+		_resume_stage(regular_play)
+		regular_play.clear()
+	else:
+		_autosave()
+		regular_play = _stage_snapshot()
+		if not director_play.is_empty() and theme_store.can_replay(director_play.surface.theme):
+			_resume_stage(director_play)
+		else:
+			var offered: String = game.queue[game.index]
+			var ink: int = game.current_color
+			game = Game.new(game.board.size(), -1, game.difficulty, game.board, true)
+			if not offered.is_empty(): game.offer_piece(offered, ink)
+			if not theme_store.can_replay(Palette.theme_id()): Palette.select_theme(Themes.specification().default)
+			erase_mode = false
+			saved_fingerprint = ""
+			board_view.show_settled(game.board)
+			cells = _offered_cells()
+			_clear_selection()
+	_refresh_theme()
+	_layout()
+	_refresh_and_save()
 
 func _toggle_axes() -> void:
 	board_view.show_axes = not board_view.show_axes
