@@ -108,6 +108,7 @@ static func valid(data, staging: bool = false) -> bool:
 	# Finished games have no offered piece to display.
 	var offered = data.get("offered")
 	if staging:
+		if not number(data.get("save_revision", 0), 0, 1000000000000): return false
 		if not data.get("active") is bool or not data.get("erase_mode") is bool or not data.get("saved_fingerprint") is String: return false
 		var restored = data.get("restored_cells")
 		if not restored is Array or (not restored.is_empty() and not valid_shape(restored, name)): return false
@@ -129,31 +130,65 @@ static func valid_art(data, n: int) -> bool:
 		if not cell is Array or cell.size()!=3 or not number(cell[0],0,n-1) or not number(cell[1],0,n-1) or not number(cell[2],1,2): return false
 	return true
 
+func _read_state(candidate: String) -> Dictionary:
+	var file := FileAccess.open(candidate, FileAccess.READ)
+	if file == null or file.get_length() > 2000000: return {}
+	var parser := JSON.new()
+	if parser.parse(file.get_as_text()) != OK or not valid(parser.data, director_cut): return {}
+	return parser.data
+
+func _director_slots() -> Array[String]:
+	# Also read the old writer's temporary file. A complete snapshot can be
+	# left there when changing the name to the primary path fails.
+	return [path + ".tmp", path, path + ".bak"]
+
+func _latest_director_slot() -> Dictionary:
+	var latest := {"path": "", "state": {}, "revision": -1, "modified": -1}
+	for candidate: String in _director_slots():
+		var state := _read_state(candidate)
+		if state.is_empty(): continue
+		var revision: int = int(state.get("save_revision", 0))
+		var modified := FileAccess.get_modified_time(candidate)
+		if revision > latest.revision or (revision == latest.revision and modified > latest.modified):
+			latest = {"path": candidate, "state": state, "revision": revision, "modified": modified}
+	return latest
+
 func load_state() -> Dictionary:
-	for candidate in [path,path+".bak"]:
-		var file := FileAccess.open(candidate,FileAccess.READ)
-		if file == null or file.get_length()>2000000: continue
-		var parser := JSON.new()
-		if parser.parse(file.get_as_text()) == OK and valid(parser.data, director_cut):
-			return parser.data
+	if director_cut: return _latest_director_slot().state
+	for candidate in [path, path + ".bak"]:
+		var state := _read_state(candidate)
+		if not state.is_empty(): return state
 	return {}
+
+func _write_state(target: String, data: Dictionary) -> bool:
+	var file := FileAccess.open(target, FileAccess.WRITE)
+	if file == null: return false
+	file.store_string(JSON.stringify(data))
+	file.flush()
+	var error := file.get_error()
+	file.close()
+	return error == OK
+
+func _save_director_state(data: Dictionary) -> bool:
+	var latest := _latest_director_slot()
+	var state := data.duplicate()
+	state["save_revision"] = maxi(1, latest.revision + 1)
+	# Keep the last complete save intact during the write. Using separate
+	# slots also avoids replacing a file Windows might have temporarily locked.
+	for candidate: String in [path, path + ".bak", path + ".tmp"]:
+		if candidate == latest.path: continue
+		if _write_state(candidate, state) and _read_state(candidate).get("save_revision") == state.save_revision:
+			return true
+	return false
 
 func save_state(data: Dictionary) -> bool:
 	if not valid(data, director_cut): return false
 	var target := ProjectSettings.globalize_path(path)
 	if DirAccess.make_dir_recursive_absolute(target.get_base_dir()) != OK: return false
-	var temporary := target+".tmp"
-	var file := FileAccess.open(temporary,FileAccess.WRITE)
-	if file == null: return false
-	file.store_string(JSON.stringify(data))
-	file.flush()
-	file.close()
+	if director_cut: return _save_director_state(data)
+	var temporary := target + ".tmp"
+	if not _write_state(temporary, data): return false
 	var previous := load_state()
-	if not previous.is_empty():
-		var backup := FileAccess.open(target+".bak.tmp",FileAccess.WRITE)
-		if backup != null:
-			backup.store_string(JSON.stringify(previous))
-			backup.flush()
-			backup.close()
-			DirAccess.rename_absolute(target+".bak.tmp",target+".bak")
-	return DirAccess.rename_absolute(temporary,target) == OK
+	if not previous.is_empty() and _write_state(target + ".bak.tmp", previous):
+		DirAccess.rename_absolute(target + ".bak.tmp", target + ".bak")
+	return DirAccess.rename_absolute(temporary, target) == OK

@@ -153,6 +153,7 @@ func _ready() -> void:
 		_restore_play_surface(restored)
 	_load_director_state()
 	resized.connect(_layout)
+	get_tree().auto_accept_quit = false
 	session_ready = true
 	_refresh_theme()
 	_layout()
@@ -237,10 +238,13 @@ func _autosave() -> bool:
 	return true
 
 func _notification(what: int) -> void:
-	if what in [NOTIFICATION_APPLICATION_PAUSED,NOTIFICATION_WM_CLOSE_REQUEST,NOTIFICATION_WM_GO_BACK_REQUEST]:
-		_autosave()
 	if what == NOTIFICATION_WM_CLOSE_REQUEST and session_ready:
+		if not _autosave() and game.director_cut:
+			_show_director_save_failure()
+			return
 		get_tree().quit()
+	elif what in [NOTIFICATION_APPLICATION_PAUSED, NOTIFICATION_WM_GO_BACK_REQUEST]:
+		_autosave()
 
 func _button(text: String, callback: Callable) -> Button:
 	var button := Button.new()
@@ -1211,6 +1215,9 @@ func _save_director_state(active: bool) -> bool:
 	push_warning("Could not save Director’s Cut.")
 	return false
 
+func _show_director_save_failure() -> void:
+	_store_notice("Couldn’t save Director’s Cut. Your board is still open. Try closing it again.")
+
 func _stage_snapshot() -> Dictionary:
 	return {"game": game, "surface": _play_snapshot(), "saved": saved_fingerprint, "erase": erase_mode}
 
@@ -1230,7 +1237,9 @@ func _toggle_director_cut() -> void:
 	palette_menu.close()
 	gameplay_edits.clear()
 	if game.director_cut:
-		_save_director_state(false)
+		if not _save_director_state(false):
+			_show_director_save_failure()
+			return
 		director_play = _stage_snapshot()
 		_resume_stage(regular_play)
 		regular_play.clear()

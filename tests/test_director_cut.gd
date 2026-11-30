@@ -3,8 +3,10 @@ extends SceneTree
 const Game = preload("res://scripts/game.gd")
 const Rules = preload("res://scripts/rules.gd")
 const Palette = preload("res://scripts/palette.gd")
+const Session = preload("res://scripts/game_session.gd")
 const SAVE := "user://director-cut-test.json"
 const STAGE := "user://director-cut-test-stage.json"
+const RECOVERY := "user://director-cut-test-recovery.json"
 var failures := 0
 
 func _initialize() -> void:
@@ -111,9 +113,11 @@ func run() -> void:
 	check(not game_scene.game.director_cut, "Reopening after exiting Director’s Cut starts in regular play")
 	game_scene._toggle_director_cut()
 	check(game_scene.game.director_cut and game_scene.game.board == saved_board and game_scene.selected == staged_anchor, "The saved stage is still available")
+	test_recovery(game_scene.director_store.load_state())
+	test_failed_close(game_scene)
 	game_scene.queue_free()
 	await process_frame
-	for path in [SAVE, SAVE + ".bak", STAGE, STAGE + ".bak"]:
+	for path in [SAVE, SAVE + ".bak", STAGE, STAGE + ".bak", STAGE + ".tmp", RECOVERY, RECOVERY + ".bak", RECOVERY + ".tmp"]:
 		DirAccess.remove_absolute(path)
 	print("Director’s Cut: %d failures" % failures)
 	quit(1 if failures else 0)
@@ -126,3 +130,42 @@ func launch_saved_game():
 	scene.director_store.path = STAGE
 	root.add_child(scene)
 	return scene
+
+func write_snapshot(path: String, snapshot: Dictionary) -> void:
+	var file := FileAccess.open(path, FileAccess.WRITE)
+	file.store_string(JSON.stringify(snapshot))
+	file.close()
+
+func test_recovery(snapshot: Dictionary) -> void:
+	var store := Session.new(true)
+	store.path = RECOVERY
+	var old := snapshot.duplicate(true)
+	old.erase("save_revision")
+	old.selected = [1, 2]
+	write_snapshot(RECOVERY, old)
+	var newer := old.duplicate(true)
+	newer.selected = [3, 2]
+	write_snapshot(RECOVERY + ".tmp", newer)
+	check(store.load_state().selected == [3.0, 2.0], "Resume the complete temporary snapshot left by a failed legacy file replacement")
+
+	DirAccess.remove_absolute(RECOVERY)
+	DirAccess.make_dir_absolute(RECOVERY)
+	newer.selected = [5, 2]
+	check(store.save_state(newer) and store.load_state().selected == [5.0, 2.0], "Save and reload the latest position when the primary path cannot be written")
+	var broken := FileAccess.open(RECOVERY + ".bak", FileAccess.WRITE)
+	broken.store_string("{")
+	broken.close()
+	check(store.load_state().selected == [3.0, 2.0], "An interrupted write preserves the previous complete snapshot")
+	DirAccess.remove_absolute(RECOVERY)
+
+func test_failed_close(scene) -> void:
+	var blocked := "user://director-cut-test-blocked.json"
+	var slots := [blocked, blocked + ".bak", blocked + ".tmp"]
+	for slot: String in slots:
+		DirAccess.make_dir_absolute(slot)
+	scene.director_store.path = blocked
+	scene.notification(Node.NOTIFICATION_WM_CLOSE_REQUEST)
+	check(scene.store_dialog.visible and scene.game.director_cut, "The window stays open and explains a failed save")
+	scene.director_store.path = STAGE
+	for slot: String in slots:
+		DirAccess.remove_absolute(slot)
