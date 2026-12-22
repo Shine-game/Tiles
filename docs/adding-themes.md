@@ -13,8 +13,9 @@ The registry controls availability. For a paid theme, add a unique `play_product
 
 The initial 2×2 reserves each distinct entrance cell and fills the rest. The
 planner preserves existing buildings, entrances, yards and porches during growth.
-A single red endpoint directly adjoining a Tier 3 footprint becomes a fenced
-village cell. Longer paths retain their woodpiles. Expansion targets the closest
+Only red cells in a completed red 2×2 belong to the village. Single protrusions
+and narrow links between villages remain paths until they complete a square.
+Expansion targets the closest
 legal count to two houses per yard across the entire village, including reserved
 entrances. Within equally close layouts, ordinary cells favor houses 2:1 and
 absorbed paths favor yards 2:1. One addition to an already balanced village

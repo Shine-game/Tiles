@@ -132,14 +132,28 @@ func check_screenshot(v):
 		for x in 11: b[y][x]=int(rows[y][x])
 	for trial in 20:
 		v.sync(b,false)
-		check(v.plots.size()==25,"screenshot plot count")
-		check(v.plots.values().count("")==9,"closest legal density across three villages")
+		check(v.plots.size()==22,"screenshot plot count")
+		check(v.plots.values().count("")==8,"closest legal density across three villages")
 		for tip in [Vector2i(6,0),Vector2i(10,3),Vector2i(5,8)]:
-			check(v.tier3.has(tip) and v.gates.get(tip,-1)==0,"enclosed Tier 3 extension")
+			check(not v.tier3.has(tip) and not v.plots.has(tip),"Tier 3 endpoint remains a path")
 		check(not v.plots.has(Vector2i(1,2)),"long path retains endpoint")
-	var tip := Vector2i(5,8)
-	var code: String = v.plots[tip]
-	b[8][4]=2
-	v.sync(b,true)
-	check(v.plots[tip]==code and v.gates[tip]==8,"later path opens existing extension")
-	check(not v.plots.has(Vector2i(4,8)),"no recursive absorption")
+	# A narrow connection opens both fences without merging the plots.
+	for width in [2,3]:
+		var board := Rules.empty_board(9)
+		for y in [1,2]:
+			for x in width:
+				board[y][x]=2
+				board[y][x+width+1]=2
+		v.sync(board,false)
+		var gap := Vector2i(width,2)
+		board[2][width]=2
+		v.sync(board,true)
+		check(not v.plots.has(gap) and v.planner.groups(v.plots).size()==2,"single bridge stays a path")
+		check(v.gates[gap+Vector2i.LEFT]==2 and v.gates[gap+Vector2i.RIGHT]==8,"both fences open")
+		board[1][width]=2
+		v.sync(board,true)
+		check(v.plots.has(gap) and v.plots.has(gap+Vector2i.UP),"both cells absorbed together")
+		check(v.planner.groups(v.plots).size()==1,"completed square merges villages")
+		board[1][width]=0
+		v.sync(board,true)
+		check(not v.plots.has(gap),"undo restores the path")
