@@ -118,5 +118,25 @@ func run():
 			plan.plan(state,region,{},prior if k else [])
 			if state[c]!="": counts[k]+=1
 	check(counts[0]>170 and counts[1]<130,"ordinary versus former path weights")
+	check_screenshot(v)
 	print("Winter village failures: ",failures)
 	quit(failures)
+
+func check_screenshot(v):
+	var rows=["00000020000","00000022200","02000022220","02000002222","02000000020","02220100020","02222222220","00000022000","00000222000","00000000000","00000000000"]
+	var b=Rules.empty_board(11)
+	for y in 11:
+		for x in 11: b[y][x]=int(rows[y][x])
+	for trial in 20:
+		v.sync(b,false)
+		check(v.plots.size()==25,"screenshot plot count")
+		check(v.plots.values().count("")==9,"closest legal density across three villages")
+		for tip in [Vector2i(6,0),Vector2i(10,3),Vector2i(5,8)]:
+			check(v.tier3.has(tip) and v.gates.get(tip,-1)==0,"enclosed Tier 3 extension")
+		check(not v.plots.has(Vector2i(1,2)),"long path retains endpoint")
+	var tip := Vector2i(5,8)
+	var code: String = v.plots[tip]
+	b[8][4]=2
+	v.sync(b,true)
+	check(v.plots[tip]==code and v.gates[tip]==8,"later path opens existing extension")
+	check(not v.plots.has(Vector2i(4,8)),"no recursive absorption")

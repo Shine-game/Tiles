@@ -61,6 +61,17 @@ func sync(board: Array, preserve: bool, before: Array = []):
 		plots.clear()
 		porches.clear()
 		previous=[]
+	# Extend only one cell from the actual Tier 3 footprint. Keep an existing
+	# annex if a later path reaches it, without consuming that path as well.
+	var footprint := tier3.keys()
+	for p: Vector2i in footprint:
+		if not yard.has(p): continue
+		for d in D:
+			var q: Vector2i = p+d
+			if yard.has(q) or T.value(board,q)!=2: continue
+			if plots.has(q) or T.shape(T.neighbor_mask(board,q))=="endpoint":
+				yard[q]=true
+				tier3[q]=true
 	for p in plots.keys():
 		if not yard.has(p): plots.erase(p)
 	# Only exterior paths count. Shared plot edges are never entrances.
