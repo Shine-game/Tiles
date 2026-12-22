@@ -324,7 +324,10 @@ func _sync_construction(settled: bool, preserve: bool, at: float = 0.0, restart:
 			winter = preload("res://scripts/winter_village.gd").new()
 			add_child(winter)
 		winter.transform = _sprite_view_transform().scaled_local(Vector2.ONE / 255.0)
-		winter.sync(board,preserve)
+		winter.sync(board,preserve,growth_before)
+		if growing and not settled:
+			winter.schedule(pattern.arrivals,maxf(pattern.duration,pattern.sprite_visual_duration))
+			winter.advance(clock)
 	if winter != null: winter.visible = christmas
 	if show_vine_formations:
 		if vines_formations==null:
@@ -341,6 +344,7 @@ func advance_growth(delta: float) -> void:
 	if not growing:
 		return
 	clock = construction_state.advance(delta)
+	if winter != null and winter.visible: winter.advance(clock if construction_state.schedule.running() else INF)
 	if tier1_layer != null: tier1_layer.advance(construction_state)
 	if junction_layer != null: junction_layer.advance(construction_state)
 	if coral_reef:

@@ -1,6 +1,7 @@
 extends RefCounted
 
 const TEXTURES = {
+	"porch": preload("res://assets/themes/christmas_joy/village/W06_veranda_west_255.png"),
 	"path_half": preload("res://assets/themes/christmas_joy/village/W02_half_path_soft_snow_255.webp"),
 	"path_bend": preload("res://assets/themes/christmas_joy/village/W04_bend_soft_snow_255.webp"),
 	"path_tee": preload("res://assets/themes/christmas_joy/village/W04_T_soft_snow_255.webp"),

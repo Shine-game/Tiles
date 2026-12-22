@@ -8,3 +8,27 @@ Christmas joy ships with the game and has a source preset in `theme_drafts/chris
 4. Run `tests/test_export_sprite_inventory.gd` and the isolated resource-pack checks in [Android startup checks](android-export-checks.md).
 
 The registry controls availability. For a paid theme, add a unique `play_product` to the theme profile and configure the matching non-consumable one-time product in Play Console. The update bundles the manifest-listed artwork, and the purchase unlocks replay. See [Christmas joy paid theme](christmas-joy-test.md).
+
+## Christmas Joy village placement
+
+The initial 2×2 reserves each distinct entrance cell and fills the rest. The
+planner preserves existing buildings, entrances, yards and porches during growth.
+Expansion starts at two houses per yard, reversing that ratio for absorbed paths.
+A density correction of 0.4 times the difference between the target and current
+house fraction adjusts both probabilities. External entrances take priority.
+
+The planner compares layouts for all new cells together. It forbids new solid
+house squares and runs longer than three, with a four-house exception for bridges.
+It prefers the same limits for yards, allowing extra yard space when necessary.
+A merge favors a building in each strip between old villages, allowing a full
+bridge or staggered half bridges. Up to nine optional cells use exhaustive
+enumeration. Larger fills sample 48 layouts to bound planning time.
+
+Each new house has 16 design, rotation and mirror choices. Matching straight or
+overhang edges earn three points per pair, and an eligible porch earns three
+points once per house. Fence scores are +2 for a free edge, −1 for an overhang
+and −3 for a straight roof. Ties are random. Orientation planning retains up to
+256 distinct combinations of edges facing unplanned neighbors. A porch faces
+the largest reachable adjacent courtyard by tile count, with two extra points
+for external access. The saved artwork records the chosen transforms and porch
+directions. The growth clock reveals the planned tiles sequentially.
