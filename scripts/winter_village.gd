@@ -153,6 +153,8 @@ func _path(center: Vector2, mask: int):
 		return
 	for i in [3,0,1,2]:
 		if spec.mask & (1<<i): _stamp("path_half",center,r+i+1)
+	# Extend the canonical north endpoint south without adding a logical link.
+	if spec.mask == 1: _stamp("path_half",center,r+3)
 	if spec.mask in [3,11,15]: _stamp({3:"path_bend",11:"path_tee",15:"path_cross"}[spec.mask],center,r)
 
 func _yard(p: Vector2i, center: Vector2):
