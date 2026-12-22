@@ -24,7 +24,11 @@ func render(owner: Control, live_view: Control, snapshot: Array, theme_id: Strin
 	artwork.complete_background = true
 	artwork.paper_background = theme_id == "clockwork"
 	viewport.add_child(artwork)
-	artwork.show_settled(snapshot)
+	if theme_id == "christmas_joy" and live_view.winter != null:
+		artwork.restore_session_art(snapshot,live_view.session_art_state())
+		artwork.winter.elapsed = live_view.winter.elapsed
+	else:
+		artwork.show_settled(snapshot)
 	if live_view.board_frame != null and live_view.board_frame.is_present():
 		artwork.board_frame.thin_rim = live_view.board_frame.rim_at_width(artwork.size.x)
 		artwork.board_frame.apply_theme(theme_id,live_view.board_frame.artwork_texture())

@@ -36,6 +36,7 @@ const OccupiedTileBackground = preload("res://scripts/occupied_tile_background.g
 var occupied_background: Node2D
 var tile_floor: ColorRect
 var vines_formations: Node2D
+var winter: Node2D
 var show_vine_formations := false
 var fountain_water: Node2D
 var board: Array = []
@@ -315,6 +316,16 @@ func _sync_construction(settled: bool, preserve: bool, at: float = 0.0, restart:
 	growing = construction_state.schedule.running()
 	if not tier1_layer.present(construction_state, _sprite_view_transform()): push_error("Tier 1 presentation failed: " + str(tier1_layer.diagnostics))
 	if not junction_layer.present(construction_state, _sprite_view_transform()): push_error(str(junction_layer.diagnostics))
+	var christmas := rendered_theme == "christmas_joy"
+	tier1_layer.visible = not christmas
+	junction_layer.visible = not christmas
+	if christmas:
+		if winter == null:
+			winter = preload("res://scripts/winter_village.gd").new()
+			add_child(winter)
+		winter.transform = _sprite_view_transform().scaled_local(Vector2.ONE / 255.0)
+		winter.sync(board,preserve)
+	if winter != null: winter.visible = christmas
 	if show_vine_formations:
 		if vines_formations==null:
 			vines_formations=VinesFormationLayer.new()
@@ -378,6 +389,7 @@ func update_geometry() -> void:
 	if flush_frame:
 		pitch = side / board.size()
 		grid_inset = 0.0
+	if winter != null and winter.visible: winter.transform = _sprite_view_transform().scaled_local(Vector2.ONE / 255.0)
 	if occupied_background != null: occupied_background.transform = _sprite_view_transform()
 	if vines_formations!=null and vines_formations.visible:vines_formations.transform=_sprite_view_transform()
 	if occupied_platform != null:
@@ -469,7 +481,7 @@ func _draw() -> void:
 		_draw_guides()
 	if coral_reef or clockwork:
 		return
-	Vines.draw(self)
+	if rendered_theme != "christmas_joy": Vines.draw(self)
 
 func _draw_guides() -> void:
 	var n: int = board.size()
@@ -574,7 +586,7 @@ func session_art_state() -> Dictionary:
 	edges.sort_custom(func(a,b):return JSON.stringify(a.edge)<JSON.stringify(b.edge))
 	var sorted_cores := cores.values()
 	sorted_cores.sort_custom(func(a,b):return JSON.stringify(a)<JSON.stringify(b))
-	return {"edges":edges,"leaf_cores":sorted_cores}
+	return {"edges":edges,"leaf_cores":sorted_cores,"winter":winter.snapshot() if winter != null and winter.visible else []}
 
 func restore_session_art(grid: Array, data: Dictionary) -> void:
 	direction_by_edge.clear()
@@ -585,4 +597,9 @@ func restore_session_art(grid: Array, data: Dictionary) -> void:
 		junction_layer = JunctionLayer.new()
 		add_child(junction_layer)
 	junction_layer.restore_leaf_cores(data.get("leaf_cores",[]),grid,Palette.theme_id())
+	if Palette.theme_id()=="christmas_joy":
+		if winter == null:
+			winter = preload("res://scripts/winter_village.gd").new()
+			add_child(winter)
+		winter.restore(data.winter if data.get("winter") is Array else [])
 	show_settled(grid,true)
