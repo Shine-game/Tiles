@@ -20,7 +20,6 @@ const TEXTURES = {
 	"bulb_housing": preload("res://assets/themes/christmas_joy/village/W10_bulb_housing_48.png"),
 	"woodpile": preload("res://assets/themes/christmas_joy/village/W11_snowy_woodpile_255.png"),
 	"woodpile_closed_half": preload("res://assets/themes/christmas_joy/village/W11_snowbank_closed_half_255.png"),
-	"woodpile_open_half": preload("res://assets/themes/christmas_joy/village/W11_snowbank_open_half_255.png"),
 }
 
 # Clockwise quadrants NW, NE, SE, SW.

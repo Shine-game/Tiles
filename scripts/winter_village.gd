@@ -146,14 +146,14 @@ func _stamp(key: String, center: Vector2, turns: int = 0, mirror: bool = false):
 func _path(center: Vector2, mask: int):
 	var spec := T.canonical(mask)
 	var r: int = spec.turns
-	if mask in [0,1,2,4,8]:
-		_stamp("woodpile_open_half" if mask else "woodpile_closed_half",center,r+1)
+	if mask == 0:
+		_stamp("woodpile_closed_half",center,r+1)
 		_stamp("woodpile_closed_half",center,r+3)
 		_stamp("woodpile",center)
 		return
 	for i in [3,0,1,2]:
 		if spec.mask & (1<<i): _stamp("path_half",center,r+i+1)
-	if spec.mask!=5: _stamp({3:"path_bend",11:"path_tee",15:"path_cross"}[spec.mask],center,r)
+	if spec.mask in [3,11,15]: _stamp({3:"path_bend",11:"path_tee",15:"path_cross"}[spec.mask],center,r)
 
 func _yard(p: Vector2i, center: Vector2):
 	_stamp("packed_yard_floor",center)
