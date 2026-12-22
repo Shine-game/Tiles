@@ -27,6 +27,8 @@ func run() -> void:
 		game.theme_games.erase(THEME)
 		game._select_theme(THEME)
 		var view = game.board_view
+		check(view.snow_floor.visible and view.snow_floor.texture.get_size()==Vector2(2295,2295), "Full snow board artwork loads")
+		check(view.snow_floor.size.is_equal_approx(view.field.size), "Snow fills the frame at size %d" % n)
 		var board := Rules.empty_board(n)
 		for position: int in range(1, 6):
 			board[1][position] = 1
@@ -96,6 +98,7 @@ func run() -> void:
 		check(background.z_index == game.board_view.occupied_platform.z_index and background.get_index() > game.board_view.occupied_platform.get_index(), "Underlay covers the platform face beneath the artwork")
 		check(background.transform.is_equal_approx(game.board_view._sprite_view_transform()), "Underlay follows grid scale and placement")
 	game._select_theme("vines")
+	check(not game.board_view.snow_floor.visible, "Vines restores its original board floor")
 	check(not game.board_view.occupied_background.visible, "Other themes do not inherit the snow underlay")
 	game.sounds.deactivate()
 	game.queue_free()

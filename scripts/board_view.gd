@@ -35,6 +35,7 @@ const Growth = preload("res://scripts/growth.gd")
 const OccupiedTileBackground = preload("res://scripts/occupied_tile_background.gd")
 var occupied_background: Node2D
 var tile_floor: ColorRect
+var snow_floor: TextureRect
 var vines_formations: Node2D
 var winter: Node2D
 var show_vine_formations := false
@@ -127,6 +128,15 @@ func _build_pattern(before: Array, after: Array) -> void:
 	if tile_floor != null:
 		tile_floor.visible = Palette.vines
 		tile_floor.color = Palette.floor_color()
+	if rendered_theme == "christmas_joy" and snow_floor == null:
+		snow_floor = TextureRect.new()
+		snow_floor.texture = Assets.texture("res://assets/themes/christmas_joy/village/W01_blue_snow_background_2295.png")
+		snow_floor.expand_mode = TextureRect.EXPAND_IGNORE_SIZE
+		snow_floor.mouse_filter = Control.MOUSE_FILTER_IGNORE
+		tile_floor.add_child(snow_floor)
+		snow_floor.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
+	if snow_floor != null:
+		snow_floor.visible = rendered_theme == "christmas_joy"
 	clockwork = Palette.clockwork
 	coral_reef = Palette.coral_reef
 	var model_hooks := { "clockwork": Clock, "coral_reef": Coral, "vines": VineModel}
@@ -170,7 +180,8 @@ func _build_pattern(before: Array, after: Array) -> void:
 	update_geometry()
 
 func _surface_board(grid: Array) -> Array:
-	if not complete_background:
+	# Keep the continuous snow visible between raised tiles in gallery captures.
+	if not complete_background or rendered_theme == "christmas_joy":
 		return grid
 	var filled: Array = grid.duplicate(true)
 	for row: Array in filled:
