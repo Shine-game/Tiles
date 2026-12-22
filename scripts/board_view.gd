@@ -322,11 +322,6 @@ func _sync_construction(settled: bool, preserve: bool, at: float = 0.0, restart:
 	events.merge(junction_layer.events)
 	events.merge(tier1_layer.retirement_events())
 	if Palette.vines: events.merge(Vines.center_events(pattern, growth_before, settled))
-	construction_state.reconcile(events, 0.0 if settled else maxf(pattern.duration, pattern.sprite_visual_duration), at, settled, preserve, restart)
-	clock = construction_state.schedule.clock
-	growing = construction_state.schedule.running()
-	if not tier1_layer.present(construction_state, _sprite_view_transform()): push_error("Tier 1 presentation failed: " + str(tier1_layer.diagnostics))
-	if not junction_layer.present(construction_state, _sprite_view_transform()): push_error(str(junction_layer.diagnostics))
 	var christmas := rendered_theme == "christmas_joy"
 	tier1_layer.visible = not christmas
 	junction_layer.visible = not christmas
@@ -336,10 +331,16 @@ func _sync_construction(settled: bool, preserve: bool, at: float = 0.0, restart:
 			add_child(winter)
 		winter.transform = _sprite_view_transform().scaled_local(Vector2.ONE / 255.0)
 		winter.sync(board,preserve,growth_before)
-		if growing and not settled:
-			winter.schedule(pattern.arrivals,maxf(pattern.duration,pattern.sprite_visual_duration))
-			winter.advance(clock)
+		if not settled:
+			pattern.duration = winter.schedule(pattern.arrivals)
+			pattern.sprite_visual_duration = pattern.duration
 	if winter != null: winter.visible = christmas
+	construction_state.reconcile(events, 0.0 if settled else maxf(pattern.duration, pattern.sprite_visual_duration), at, settled, preserve, restart)
+	clock = construction_state.schedule.clock
+	growing = construction_state.schedule.running()
+	if not tier1_layer.present(construction_state, _sprite_view_transform()): push_error("Tier 1 presentation failed: " + str(tier1_layer.diagnostics))
+	if not junction_layer.present(construction_state, _sprite_view_transform()): push_error(str(junction_layer.diagnostics))
+	if christmas and not settled: winter.advance(clock)
 	if show_vine_formations:
 		if vines_formations==null:
 			vines_formations=VinesFormationLayer.new()
