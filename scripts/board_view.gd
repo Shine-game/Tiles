@@ -35,6 +35,7 @@ const Growth = preload("res://scripts/growth.gd")
 const OccupiedTileBackground = preload("res://scripts/occupied_tile_background.gd")
 var occupied_background: Node2D
 var tile_floor: ColorRect
+var snow_floor: TextureRect
 var vines_formations: Node2D
 var winter: Node2D
 var show_vine_formations := false
@@ -127,6 +128,15 @@ func _build_pattern(before: Array, after: Array) -> void:
 	if tile_floor != null:
 		tile_floor.visible = Palette.vines
 		tile_floor.color = Palette.floor_color()
+	if rendered_theme == "christmas_joy" and snow_floor == null:
+		snow_floor = TextureRect.new()
+		snow_floor.texture = Assets.texture("res://assets/themes/christmas_joy/village/W01_blue_snow_background_2295.png")
+		snow_floor.expand_mode = TextureRect.EXPAND_IGNORE_SIZE
+		snow_floor.mouse_filter = Control.MOUSE_FILTER_IGNORE
+		tile_floor.add_child(snow_floor)
+		snow_floor.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
+	if snow_floor != null:
+		snow_floor.visible = rendered_theme == "christmas_joy"
 	clockwork = Palette.clockwork
 	coral_reef = Palette.coral_reef
 	var model_hooks := { "clockwork": Clock, "coral_reef": Coral, "vines": VineModel}
@@ -170,7 +180,8 @@ func _build_pattern(before: Array, after: Array) -> void:
 	update_geometry()
 
 func _surface_board(grid: Array) -> Array:
-	if not complete_background:
+	# Keep the continuous snow visible between raised tiles in gallery captures.
+	if not complete_background or rendered_theme == "christmas_joy":
 		return grid
 	var filled: Array = grid.duplicate(true)
 	for row: Array in filled:
@@ -311,11 +322,6 @@ func _sync_construction(settled: bool, preserve: bool, at: float = 0.0, restart:
 	events.merge(junction_layer.events)
 	events.merge(tier1_layer.retirement_events())
 	if Palette.vines: events.merge(Vines.center_events(pattern, growth_before, settled))
-	construction_state.reconcile(events, 0.0 if settled else maxf(pattern.duration, pattern.sprite_visual_duration), at, settled, preserve, restart)
-	clock = construction_state.schedule.clock
-	growing = construction_state.schedule.running()
-	if not tier1_layer.present(construction_state, _sprite_view_transform()): push_error("Tier 1 presentation failed: " + str(tier1_layer.diagnostics))
-	if not junction_layer.present(construction_state, _sprite_view_transform()): push_error(str(junction_layer.diagnostics))
 	var christmas := rendered_theme == "christmas_joy"
 	tier1_layer.visible = not christmas
 	junction_layer.visible = not christmas
@@ -325,10 +331,16 @@ func _sync_construction(settled: bool, preserve: bool, at: float = 0.0, restart:
 			add_child(winter)
 		winter.transform = _sprite_view_transform().scaled_local(Vector2.ONE / 255.0)
 		winter.sync(board,preserve,growth_before)
-		if growing and not settled:
-			winter.schedule(pattern.arrivals,maxf(pattern.duration,pattern.sprite_visual_duration))
-			winter.advance(clock)
+		if not settled:
+			pattern.duration = winter.schedule(pattern.arrivals)
+			pattern.sprite_visual_duration = pattern.duration
 	if winter != null: winter.visible = christmas
+	construction_state.reconcile(events, 0.0 if settled else maxf(pattern.duration, pattern.sprite_visual_duration), at, settled, preserve, restart)
+	clock = construction_state.schedule.clock
+	growing = construction_state.schedule.running()
+	if not tier1_layer.present(construction_state, _sprite_view_transform()): push_error("Tier 1 presentation failed: " + str(tier1_layer.diagnostics))
+	if not junction_layer.present(construction_state, _sprite_view_transform()): push_error(str(junction_layer.diagnostics))
+	if christmas and not settled: winter.advance(clock)
 	if show_vine_formations:
 		if vines_formations==null:
 			vines_formations=VinesFormationLayer.new()

@@ -124,43 +124,69 @@ func _expand(fresh: Array, old: Dictionary, before: Array):
 			choices.append(p)
 			var base := 1.0/3.0 if T.value(before,p)==2 else 2.0/3.0
 			odds[p]=clampf(base+correction,0.1,0.9)
+	# Include locked houses and mandatory yards in the village-wide target.
+	var target := roundi((old.size()+fresh.size())*2.0/3.0)
+	var balanced_single := fresh.size()==1 and houses*3==old.size()*2
 	var best := {}
 	var lowest := 2147483647
 	var total := 0.0
 	# Exhaust small moves. Bound work for large simultaneous fills or old saves.
-	var exact := choices.size()<=9
+	var exact := choices.size()<=11
 	var count := (1<<choices.size()) if exact else 48
+	# Try the closest counts first and skip counts that cannot improve the
+	# best legal layout. This also keeps full-board restoration inexpensive.
+	var buckets := {}
 	for mask in count:
-		for p in choices: state.erase(p)
-		var weight := 1.0
-		var cost := 0
-		var start := 0 if exact else rng.randi_range(0,choices.size()-1)
-		for j in choices.size():
-			var i := (j+start)%choices.size()
-			var p: Vector2i = choices[i]
-			var chance: float = odds[p]
-			state[p]=bool(mask & (1<<i)) if exact else rng.randf()<chance
-			var penalty := _cost(state,p,crossing.has(p))
-			if not exact and (penalty<0 or penalty>=1000):
-				state[p]=not state[p]
-				penalty=_cost(state,p,crossing.has(p))
+		var distance := 0
+		if exact and not balanced_single:
+			var bits: int = mask
+			var n := houses
+			while bits:
+				bits &= bits-1
+				n+=1
+			distance=absi(n-target)
+		if not buckets.has(distance): buckets[distance]=[]
+		buckets[distance].append(mask)
+	var distances := buckets.keys()
+	distances.sort()
+	for distance in distances:
+		if distance>lowest: break
+		for mask: int in buckets[distance]:
+			for p in choices: state.erase(p)
+			var placed := houses
+			var weight := 1.0
+			var cost := 0
+			var start := 0 if exact else rng.randi_range(0,choices.size()-1)
+			for j in choices.size():
+				var i := (j+start)%choices.size()
+				var p: Vector2i = choices[i]
+				var chance: float = odds[p]
+				state[p]=bool(mask & (1<<i)) if exact else rng.randf()<chance
+				var penalty := _cost(state,p,crossing.has(p))
+				if not exact and (penalty<0 or penalty>=1000):
+					state[p]=not state[p]
+					penalty=_cost(state,p,crossing.has(p))
+					if penalty<0:
+						state[p]=false
+						penalty=_cost(state,p,false)
 				if penalty<0:
-					state[p]=false
-					penalty=_cost(state,p,false)
-			if penalty<0:
-				cost=2147483647
-				break
-			cost+=penalty
-			if exact: weight*=chance if state[p] else 1.0-chance
-		if cost==2147483647: continue
-		for strip in strips:
-			if not strip.any(func(c): return state[c]): cost+=100
-		if cost>lowest: continue
-		if cost<lowest:
-			total=0.0
-			lowest=cost
-		total+=weight
-		if rng.randf()*total<weight: best=state.duplicate()
+					cost=2147483647
+					break
+				if state[p]: placed+=1
+				cost+=penalty
+				if exact: weight*=chance if state[p] else 1.0-chance
+			if cost==2147483647: continue
+			for strip in strips:
+				if not strip.any(func(c): return state[c]): cost+=100
+			# Compare completed layouts before sampling by path preference.
+			# A single addition to an already balanced village keeps its usual odds.
+			cost=cost*128+(0 if balanced_single else absi(placed-target))
+			if cost>lowest: continue
+			if cost<lowest:
+				total=0.0
+				lowest=cost
+			total+=weight
+			if rng.randf()*total<weight: best=state.duplicate()
 	for p in fresh: plots[p]="?" if best[p] else ""
 
 # Only sides facing unplanned houses affect future scores. Keep the best

@@ -1,5 +1,7 @@
 extends Node2D
 
+const Clock = preload("res://scripts/clockwork_growth.gd")
+const REVEAL = preload("res://shaders/winter_reveal.gdshader")
 const T = preload("res://scripts/pattern/topology.gd")
 const Art = preload("res://scripts/winter_art.gd")
 const D = T.DIRECTIONS
@@ -21,6 +23,7 @@ var bulbs := Node2D.new()
 
 func _init():
 	z_index = 2
+	bulbs.use_parent_material = true
 	add_child(bulbs)
 	bulbs.draw.connect(_draw_lights)
 
@@ -45,6 +48,7 @@ func restore(records: Array):
 func sync(board: Array, preserve: bool, before: Array = []):
 	var previous := before if not before.is_empty() else grid
 	reveal.clear()
+	material=null
 	grid = board
 	var features := T.formations(grid)
 	var yard := {}
@@ -61,6 +65,17 @@ func sync(board: Array, preserve: bool, before: Array = []):
 		plots.clear()
 		porches.clear()
 		previous=[]
+	# Extend only one cell from the actual Tier 3 footprint. Keep an existing
+	# annex if a later path reaches it, without consuming that path as well.
+	var footprint := tier3.keys()
+	for p: Vector2i in footprint:
+		if not yard.has(p): continue
+		for d in D:
+			var q: Vector2i = p+d
+			if yard.has(q) or T.value(board,q)!=2: continue
+			if plots.has(q) or T.shape(T.neighbor_mask(board,q))=="endpoint":
+				yard[q]=true
+				tier3[q]=true
 	for p in plots.keys():
 		if not yard.has(p): plots.erase(p)
 	# Only exterior paths count. Shared plot edges are never entrances.
@@ -75,20 +90,64 @@ func sync(board: Array, preserve: bool, before: Array = []):
 	bulbs.queue_redraw()
 	set_process(not tier3.is_empty())
 
-func schedule(arrivals: Dictionary, duration: float):
-	var order: Array = planner.added.keys()
+# The board clock drives both the shader and the completion signal.
+func schedule(arrivals: Dictionary) -> float:
+	var pending: Dictionary = planner.added.duplicate()
 	for p in arrivals:
-		if arrivals[p]>=0 and not planner.added.has(p): order.append(p)
-	order.sort_custom(func(a,b): return arrivals.get(a,-1)<arrivals.get(b,-1))
-	for i in order.size():
-		reveal[order[i]] = duration*0.9*i/order.size()
+		if arrivals[p]>=0: pending[p]=true
+	if pending.is_empty(): return 0.0
+	var field := Image.create(grid.size(),grid.size(),false,Image.FORMAT_RGBAF)
+	field.fill(Color(-100,0,0,0))
+	var queue := []
+	# Start at the boundary with an existing same-color neighbor.
+	for p: Vector2i in pending.keys():
+		for d in D:
+			var q: Vector2i = p-d
+			if arrivals.get(q,INF)<0 and not planner.added.has(q) and T.value(grid,q)==T.value(grid,p):
+				queue.append([p,Clock.HALF_TRAVEL,d])
+				pending.erase(p)
+				break
+	var finish := 0.0
+	var cursor := 0
+	while cursor<queue.size() or not pending.is_empty():
+		if cursor==queue.size():
+			# A disconnected group starts from a single center.
+			var root: Vector2i = pending.keys()[0]
+			queue.append([root,0.0,Vector2i.ZERO])
+			pending.erase(root)
+		var entry: Array = queue[cursor]
+		cursor+=1
+		var cell: Vector2i = entry[0]
+		var start: float = entry[1]
+		var direction: Vector2i = entry[2]
+		var incoming := direction!=Vector2i.ZERO
+		field.set_pixelv(cell,Color(start,direction.x,direction.y,1 if incoming else 0))
+		var center := start+Clock.HALF_TRAVEL+Clock.REVEAL_TAIL if incoming else start
+		reveal[cell]=start+(2 if incoming else 1)*Clock.HALF_TRAVEL+Clock.REVEAL_TAIL
+		finish=maxf(finish,reveal[cell])
+		for d in D:
+			var neighbor: Vector2i = cell+d
+			if pending.has(neighbor) and T.value(grid,neighbor)==T.value(grid,cell):
+				queue.append([neighbor,center+Clock.CORE_EMIT_DELAY+Clock.HALF_TRAVEL,d])
+				pending.erase(neighbor)
+	var ink := ShaderMaterial.new()
+	ink.shader=REVEAL
+	ink.set_shader_parameter("fronts",ImageTexture.create_from_image(field))
+	ink.set_shader_parameter("travel_seconds",Clock.HALF_TRAVEL)
+	ink.set_shader_parameter("reveal_tail_seconds",Clock.REVEAL_TAIL)
+	material=ink
 	advance(0.0)
+	return finish
 
 func advance(clock: float):
 	if reveal.is_empty(): return
 	for p in reveal.keys():
 		if reveal[p]<=clock: reveal.erase(p)
-	queue_redraw()
+	if reveal.is_empty():
+		material=null
+		return
+	material.set_shader_parameter("visual_clock",clock)
+	material.set_shader_parameter("world_to_grid",global_transform.scaled_local(Vector2.ONE*SIZE).affine_inverse())
 
 func _stamp(key: String, center: Vector2, turns: int = 0, mirror: bool = false):
 	draw_set_transform(center,turns*PI/2,Vector2(-1,1) if mirror else Vector2.ONE)
@@ -130,7 +189,6 @@ func _draw():
 	for y in grid.size():
 		for x in grid[y].size():
 			var p := Vector2i(x,y)
-			if reveal.has(p): continue
 			var center := Vector2(p*SIZE)+HALF
 			var mask := T.neighbor_mask(grid,p)
 			if grid[y][x]==1:
@@ -144,7 +202,7 @@ func _draw():
 			elif grid[y][x]==2: _path(center,mask)
 	for p: Vector2i in plots:
 		var code: String = plots[p]
-		if code.is_empty() or reveal.has(p): continue
+		if code.is_empty(): continue
 		var center := Vector2(p*SIZE)+HALF
 		if porches.has(p): _stamp("porch",center,porches[p]+1)
 		_stamp({"N":"house_north","S":"house_south","C":"house_north_centered"}[code[0]],center,int(code[1]),code.ends_with("m"))

@@ -13,7 +13,12 @@ The registry controls availability. For a paid theme, add a unique `play_product
 
 The initial 2×2 reserves each distinct entrance cell and fills the rest. The
 planner preserves existing buildings, entrances, yards and porches during growth.
-Expansion starts at two houses per yard, reversing that ratio for absorbed paths.
+A single red endpoint directly adjoining a Tier 3 footprint becomes a fenced
+village cell. Longer paths retain their woodpiles. Expansion targets the closest
+legal count to two houses per yard across the entire village, including reserved
+entrances. Within equally close layouts, ordinary cells favor houses 2:1 and
+absorbed paths favor yards 2:1. One addition to an already balanced village
+uses those probabilities directly.
 A density correction of 0.4 times the difference between the target and current
 house fraction adjusts both probabilities. External entrances take priority.
 
@@ -21,7 +26,7 @@ The planner compares layouts for all new cells together. It forbids new solid
 house squares and runs longer than three, with a four-house exception for bridges.
 It prefers the same limits for yards, allowing extra yard space when necessary.
 A merge favors a building in each strip between old villages, allowing a full
-bridge or staggered half bridges. Up to nine optional cells use exhaustive
+bridge or staggered half bridges. Up to eleven optional cells use exhaustive
 enumeration. Larger fills sample 48 layouts to bound planning time.
 
 Each new house has 16 design, rotation and mirror choices. Matching straight or
