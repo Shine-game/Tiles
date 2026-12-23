@@ -1,5 +1,9 @@
 extends Node2D
 
+const Palette = preload("res://scripts/palette.gd")
+const PRESS_SECONDS := 0.20
+const FADE_END := PRESS_SECONDS + 0.12
+const ART_START := FADE_END + 0.14
 const Clock = preload("res://scripts/clockwork_growth.gd")
 const REVEAL = preload("res://shaders/winter_reveal.gdshader")
 const T = preload("res://scripts/pattern/topology.gd")
@@ -19,6 +23,8 @@ var green := {}
 var tier3 := {}
 var lamps := []
 var elapsed := 0.0
+var stamp := ColorRect.new()
+var stamp_ink := ShaderMaterial.new()
 var banks := ColorRect.new()
 var bank_ink := ShaderMaterial.new()
 var buildings := Node2D.new()
@@ -36,6 +42,11 @@ func _init():
 	bulbs.use_parent_material = true
 	add_child(bulbs)
 	bulbs.draw.connect(_draw_lights)
+	stamp.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	stamp_ink.shader = preload("res://shaders/winter_stamp.gdshader")
+	stamp.material = stamp_ink
+	stamp.hide()
+	add_child(stamp)
 
 func snapshot() -> Array:
 	var result := []
@@ -58,6 +69,7 @@ func restore(records: Array):
 func sync(board: Array, preserve: bool, before: Array = []):
 	var previous := before if not before.is_empty() else grid
 	reveal.clear()
+	stamp.hide()
 	material=null
 	grid = board
 	var features := T.formations(grid)
@@ -114,9 +126,15 @@ func _sync_banks():
 
 # The board clock drives both the shader and the completion signal.
 func schedule(arrivals: Dictionary) -> float:
+	# Only the played cells press down. Older paths joining a village
+	# participate in the reveal without receiving a second colored stamp.
+	var n := grid.size()
+	var footprint := Image.create(n,n,false,Image.FORMAT_R8)
 	var pending: Dictionary = planner.added.duplicate()
 	for p in arrivals:
-		if arrivals[p]>=0: pending[p]=true
+		if arrivals[p]<0: continue
+		pending[p]=true
+		footprint.set_pixelv(p,Color(1.0 if T.value(grid,p)==2 else 0.65,0,0))
 	if pending.is_empty(): return 0.0
 	var field := Image.create(grid.size(),grid.size(),false,Image.FORMAT_RGBAF)
 	field.fill(Color(-100,0,0,0))
@@ -155,20 +173,32 @@ func schedule(arrivals: Dictionary) -> float:
 	var ink := ShaderMaterial.new()
 	ink.shader=REVEAL
 	var fronts := ImageTexture.create_from_image(field)
-	for layer in [ink,bank_ink]:
+	stamp.size = banks.size
+	stamp_ink.set_shader_parameter("occupancy_mask",ImageTexture.create_from_image(footprint))
+	stamp_ink.set_shader_parameter("grid_size",n)
+	stamp_ink.set_shader_parameter("cell_pixels",1.0)
+	stamp_ink.set_shader_parameter("first",Palette.tile(1))
+	stamp_ink.set_shader_parameter("second",Palette.tile(2))
+	stamp.show()
+	for layer in [ink,bank_ink,stamp_ink]:
 		layer.set_shader_parameter("fronts",fronts)
 		layer.set_shader_parameter("travel_seconds",Clock.HALF_TRAVEL)
 		layer.set_shader_parameter("reveal_tail_seconds",Clock.REVEAL_TAIL)
 	bank_ink.set_shader_parameter("revealing",true)
 	material=ink
 	advance(0.0)
-	return finish
+	return ART_START+finish
 
 func advance(clock: float):
 	if reveal.is_empty(): return
+	stamp_ink.set_shader_parameter("press",smoothstep(0.0,PRESS_SECONDS,clock))
+	stamp_ink.set_shader_parameter("pigment",1.0-smoothstep(PRESS_SECONDS,FADE_END,clock))
+	clock -= ART_START
+	stamp_ink.set_shader_parameter("visual_clock",clock)
 	for p in reveal.keys():
 		if reveal[p]<=clock: reveal.erase(p)
 	if reveal.is_empty():
+		stamp.hide()
 		material=null
 		bank_ink.set_shader_parameter("revealing",false)
 		return
