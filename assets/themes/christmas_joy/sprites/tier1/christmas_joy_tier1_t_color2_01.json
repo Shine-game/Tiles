@@ -1,22 +1,22 @@
 {
   "schema": "tiles.junction-sprite.v1",
-  "image": "christmas_joy_tier1_t_color2_01.png",
+  "image": "res://assets/themes/christmas_joy/village/W04_T_soft_snow_255.webp",
   "center": [
     127,
     127
   ],
   "scale": 1,
   "orientation_by_mask": {
-    "14": {
+    "11": {
       "degrees": 0
     },
-    "13": {
+    "7": {
       "degrees": 90
     },
-    "11": {
+    "14": {
       "degrees": 180
     },
-    "7": {
+    "13": {
       "degrees": 270
     }
   }

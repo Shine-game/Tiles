@@ -1,6 +1,6 @@
 {
   "schema": "tiles.junction-sprite.v1",
-  "image": "christmas_joy_tier1_bend_color2_01.png",
+  "image": "res://assets/themes/christmas_joy/village/W04_bend_soft_snow_255.webp",
   "center": [
     127,
     127
@@ -8,18 +8,16 @@
   "scale": 1,
   "orientation_by_mask": {
     "3": {
-      "degrees": 270
-    },
-    "6": {
       "degrees": 0
     },
-    "9": {
-      "image": "christmas_joy_tier1_bend_color2_02.png",
+    "6": {
       "degrees": 90
     },
     "12": {
-      "image": "christmas_joy_tier1_bend_color2_02.png",
-      "degrees": 0
+      "degrees": 180
+    },
+    "9": {
+      "degrees": 270
     }
   }
 }

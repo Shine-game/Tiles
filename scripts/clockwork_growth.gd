@@ -49,33 +49,10 @@ func add_part(id: String, color: int, cell: Vector2i, center: Vector2, old: bool
 
 # Arrival means the incoming edge-to-center front is fully visible, not just
 # that its first half has reached the shared cell boundary.
-func _schedule_centers(before: Array) -> void:
-	var travel: float = Ordinary.vine().animation.duration_seconds
-	var tail: float = Ordinary.vine().animation.tail_seconds
-	var emit_delay: float = Ordinary.vine().animation.center_emit_delay_seconds
-	var frontier: Array[Vector2i] = []
-	for cell: Vector2i in arrivals:
-		if arrivals[cell] < 0 or is_zero_approx(arrivals[cell]):
-			# Existing cells, and every bud in a source-free component, retain
-			# the established independent-start rule from the base graph.
-			continue
-		arrivals[cell] = INF
-		for direction: Vector2i in DIRS:
-			if value(before, cell + direction) == value(board, cell):
-				arrivals[cell] = 2.0 * travel + tail
-				frontier.append(cell)
-				break
-	var cursor := 0
-	while cursor < frontier.size():
-		var cell: Vector2i = frontier[cursor]
-		cursor += 1
-		for direction: Vector2i in DIRS:
-			var other := cell + direction
-			if value(board, other) != value(board, cell): continue
-			var reached: float = arrivals[cell] + emit_delay + 2.0 * travel + tail
-			if float(arrivals[other]) > reached:
-				arrivals[other] = reached
-				frontier.append(other)
+func _schedule_centers() -> void:
+	var fronts := Timing.fronts(board, arrivals, Ordinary.vine().animation)
+	for cell: Vector2i in fronts:
+		arrivals[cell] = fronts[cell].center
 
 func _emission(cell: Vector2i) -> float:
 	return 0.0 if arrivals[cell] < 0 else float(arrivals[cell]) + float(Ordinary.vine().animation.center_emit_delay_seconds)
@@ -91,7 +68,7 @@ func build(before: Array, after: Array) -> void:
 	powered.clear()
 	pins.clear()
 	duration = 0
-	_schedule_centers(before)
+	_schedule_centers()
 	var vine: Dictionary = Ordinary.vine()
 	var join: Dictionary = Ordinary.join()
 	var travel: float = vine.animation.duration_seconds

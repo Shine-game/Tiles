@@ -17,6 +17,7 @@ var diagnostics: Array = []
 var theme_id := ""
 var retirements: Dictionary = {}
 var retire_root: Node2D
+var _base_materials: Dictionary = {}
 var _treatments: Dictionary = {}
 
 func clear() -> void:
@@ -26,6 +27,7 @@ func clear() -> void:
 	plans.clear()
 	_placement_keys.clear()
 	_treatments.clear()
+	_base_materials.clear()
 	_clear_retirements()
 
 func _clear_retirements() -> void:
@@ -53,7 +55,7 @@ func _retire_removed(next_plans: Dictionary) -> void:
 
 # Prepare timing before the host collects construction events. Existing structural
 # starts and dependencies are never moved by decoration tails.
-func prepare(model, theme: String, before: Array, settled: bool, preserve: bool, at: float, restart: bool, elapsed: float, reverse: bool = false) -> bool:
+func prepare(model, theme: String, before: Array, settled: bool, preserve: bool, at: float, restart: bool, elapsed: float, reverse: bool = false, cells: Dictionary = {}) -> bool:
 	diagnostics.clear()
 	if theme != theme_id or not preserve:
 		clear()
@@ -69,7 +71,11 @@ func prepare(model, theme: String, before: Array, settled: bool, preserve: bool,
 	var next_keys: Dictionary = {}
 	var bindings: Dictionary = {}
 	var treatments: Dictionary = {}
-	for item: Dictionary in Sources.descriptors(model, theme, before):
+	var materials := {}
+	for item: Dictionary in Sources.descriptors(model, theme, before, cells):
+		if not cells.is_empty():
+			var cell: Dictionary = cells.get(Vector2i(item.context.origin_cells), {})
+			if cell.has("material"): materials[item.id] = cell.material
 		item.context.include_footprints = false
 		var seed_value := int(Themes.profile(theme).tier1_artwork.get("seed", 10973))
 		var placement_key := var_to_bytes([catalog.path, item.family, item.color, seed_value, item.context]).hex_encode()
@@ -100,6 +106,7 @@ func prepare(model, theme: String, before: Array, settled: bool, preserve: bool,
 	plans = next_plans
 	_placement_keys = next_keys
 	_treatments = treatments
+	_base_materials = materials
 	model.sprite_growth_events = result.events
 	model.sprite_visual_duration = result.visual_duration
 	if not settled:
@@ -114,7 +121,7 @@ func retirement_events() -> Dictionary:
 	return result
 
 func present(state, view_transform: Transform2D) -> bool:
-	var okay := presenter.reconcile(plans, timeline.snapshot(), state, self, view_transform, {}, _treatments)
+	var okay := presenter.reconcile(plans, timeline.snapshot(), state, self, view_transform, {}, _treatments, _base_materials)
 	if not okay: diagnostics.append_array(presenter.diagnostics)
 	if Themes.profile(theme_id).get("tier1_artwork", {}).has("decoration_z_index"):
 		# Immediate holding motifs, links and flowers remain above ordinary vines.

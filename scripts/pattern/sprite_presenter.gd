@@ -70,7 +70,7 @@ func _ink(uniforms: Dictionary, treatment: Dictionary) -> ShaderMaterial:
 		uniforms.merge({"recolor": true, "palette_source": treatment.source_color, "palette_target": treatment.target_color})
 	return Renderer.material(Reveal, uniforms)
 
-func reconcile(plans: Dictionary, timeline: Dictionary, state, parent: Node2D, cells_to_pixels: Transform2D = Transform2D(0.0, Vector2(256, 256), 0.0, Vector2.ZERO), base_fields: Dictionary = {}, treatments: Dictionary = {}) -> bool:
+func reconcile(plans: Dictionary, timeline: Dictionary, state, parent: Node2D, cells_to_pixels: Transform2D = Transform2D(0.0, Vector2(256, 256), 0.0, Vector2.ZERO), base_fields: Dictionary = {}, treatments: Dictionary = {}, base_materials: Dictionary = {}) -> bool:
 	diagnostics.clear()
 	if not is_instance_valid(parent) or not _valid_transform(cells_to_pixels): return _fail("Invalid presentation parent or view transform")
 	if timeline.get("version") != Growth.VERSION: return _fail("Unsupported sprite timeline")
@@ -95,7 +95,10 @@ func reconcile(plans: Dictionary, timeline: Dictionary, state, parent: Node2D, c
 			settled_material = _ink({"reveal_progress": 1.0}, treatment)
 			next_treatments[ROOT + "/" + id + "/base"] = settled_material
 		var base_material: ShaderMaterial
-		if not field.old and state.schedule.clock < field.source_end:
+		# A multi-part formation can drive one continuous mask across layers.
+		if base_materials.has(id):
+			base_material = base_materials[id]
+		elif not field.old and state.schedule.clock < field.source_end:
 			var built := _base_field(plan.base, field, base_fields.get(id))
 			if not built.ok: return _fail("Invalid base reveal: " + id + str(built.get("errors", [])))
 			base_material = _ink({"time_field": true, "reveal_field": built.texture, "field_start": built.start, "soft_seconds": built.soft_seconds, "visual_clock": state.schedule.clock}, treatment)
@@ -129,7 +132,9 @@ func reconcile(plans: Dictionary, timeline: Dictionary, state, parent: Node2D, c
 		var base_id := group_id + "/base"
 		renderer.ensure(base_id, {"asset": part.asset, "source_transform": Transform2D.IDENTITY, "material": part.material, "lifecycle": "external"}, group)
 		renderer.stop_reveal(base_id)
-		if part.material != null: renderer.reveal(base_id, {"end": part.field.source_end}, "visual_clock")
+		if part.material != null:
+			if base_materials.has(part.id): renderer.reveal(base_id, {"end": state.schedule.duration}, "")
+			else: renderer.reveal(base_id, {"end": part.field.source_end}, "visual_clock")
 		keep.append(base_id)
 		for deco: Dictionary in part.decorations:
 			var node := renderer.ensure(deco.id, {"asset": deco.asset, "source_transform": deco.source_transform, "material": deco.material, "lifecycle": "reveal", "z_index": 1}, group)

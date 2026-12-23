@@ -35,15 +35,17 @@ func run() -> void:
 		board.set_process(false)
 		var layer = board.tier1_layer
 		check(layer.diagnostics.is_empty(), "Live preparation/presentation succeeds: " + theme + str(layer.diagnostics))
-		check(not layer.plans.is_empty() and (not board.junction_layer.events.is_empty() if theme == "clockwork" else not board.pattern.sprite_growth_events.is_empty()), "Live plans and overlays: " + theme)
+		check(not layer.plans.is_empty() and (not board.junction_layer.events.is_empty() if theme in ["clockwork","christmas_joy"] else not board.pattern.sprite_growth_events.is_empty()), "Live plans and overlays: " + theme)
 		check(board.construction_state.schedule.duration >= board.pattern.sprite_visual_duration, "Gate includes decoration tails: " + theme)
 		var expected := Sources.descriptors(board.pattern, theme, empty)
+		if theme == "christmas_joy":
+			expected = expected.filter(func(item): return item.color == 2) # Green mockups have no sprites.
 		check(layer.plans.size() == expected.size(), "Every structural attachment is presented exactly once: " + theme)
 		for item: Dictionary in expected:
 			var plan: Dictionary = layer.plans[item.id]
 			check(plan.base.transform * Vector2(plan.base.origin[0], plan.base.origin[1]) == item.context.origin_cells, "Source origin maps to board anchor: " + theme)
 			if item.context.has("target_forward"):
-				var native: Vector2 = Vector2.UP if theme == "coral_reef" else Vector2.RIGHT
+				var native: Vector2 = {"coral_reef":Vector2.UP, "christmas_joy":Vector2.LEFT}.get(theme, Vector2.RIGHT)
 				check(plan.base.transform.basis_xform(native).normalized().is_equal_approx(item.context.target_forward.normalized()), "Lighting preserves connected direction: " + theme)
 			for deco: Dictionary in plan.decorations:
 				var id := Timing.event_id(deco.id)

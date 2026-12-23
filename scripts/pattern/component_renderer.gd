@@ -162,6 +162,7 @@ func ensure(id: String, spec: Dictionary, parent: Node) -> CanvasItem:
 		if spec.has("source_transform") and result is Node2D: result.transform = spec.source_transform
 		if spec.has("texture_filter"): result.texture_filter = spec.texture_filter
 		if spec.has("z_index"): result.z_index = spec.z_index
+	if spec.has("use_parent_material"): result.use_parent_material = spec.use_parent_material
 	if spec.has("material"):
 		if spec.material is ShaderMaterial: result.material = spec.material
 		elif spec.material == null: result.material = null
@@ -171,6 +172,8 @@ func ensure(id: String, spec: Dictionary, parent: Node) -> CanvasItem:
 			else: diagnostics.append("Unknown material provider: " + factory)
 	return result
 
+# Empty clock uniform lets a shared material drive its own animation while
+# this renderer still releases each sprite's mask when the wave settles.
 func reveal(id: String, event: Dictionary, clock_uniform: String, clear_on_settled: bool = true) -> void:
 	active[id] = event
 	reveal_bindings[id] = {"clock_uniform": clock_uniform, "clear_on_settled": clear_on_settled}
@@ -189,10 +192,10 @@ func advance(clock: float, state = null) -> void:
 		var node: CanvasItem = nodes[id]
 		if clock >= float(active[id].end):
 			if reveal_bindings[id].clear_on_settled: node.material = null
-			elif node.material != null: node.material.set_shader_parameter(reveal_bindings[id].clock_uniform, clock)
+			elif node.material != null and not reveal_bindings[id].clock_uniform.is_empty(): node.material.set_shader_parameter(reveal_bindings[id].clock_uniform, clock)
 			active.erase(id)
 			reveal_bindings.erase(id)
-		elif node.material != null: node.material.set_shader_parameter(reveal_bindings[id].clock_uniform, clock)
+		elif node.material != null and not reveal_bindings[id].clock_uniform.is_empty(): node.material.set_shader_parameter(reveal_bindings[id].clock_uniform, clock)
 	if state != null:
 		for id: String in nodes.keys():
 			if not is_instance_valid(nodes[id]):

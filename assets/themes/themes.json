@@ -431,8 +431,8 @@
         "status": "active",
         "source_layout": "edge_halves",
         "size_cells": [
-          1.0039370078740157,
-          1.0039370078740157
+          1.0,
+          1.0
         ],
         "layer_z_index": 0,
         "decoration_z_index": 0,

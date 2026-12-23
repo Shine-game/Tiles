@@ -1,9 +1,27 @@
 {
   "schema": "tiles.junction-sprite.v1",
-  "image": "christmas_joy_tier1_end_color2_01.png",
+  "image": "res://assets/themes/christmas_joy/village/W02_half_path_soft_snow_255.webp",
   "center": [
-    313,
-    313
+    127,
+    127
   ],
-  "scale": 1
+  "scale": 1,
+  "orientation_by_mask": {
+    "2": {
+      "degrees": 0
+    },
+    "4": {
+      "degrees": 90
+    },
+    "8": {
+      "degrees": 180
+    },
+    "1": {
+      "degrees": 270
+    },
+    "0": {
+      "image": "res://assets/themes/christmas_joy/village/W11_snowy_woodpile_255.png",
+      "degrees": 0
+    }
+  }
 }

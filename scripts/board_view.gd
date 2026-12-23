@@ -311,30 +311,31 @@ func _sync_construction(settled: bool, preserve: bool, at: float = 0.0, restart:
 	if tier1_layer == null:
 		tier1_layer = Tier1Layer.new()
 		add_child(tier1_layer)
-	var okay := tier1_layer.prepare(pattern, Palette.theme_id(), growth_before, settled, preserve, at, restart, sprite_elapsed if restart else 0.0, sprite_reverse)
-	if not okay: push_error("Tier 1 preparation failed: " + str(tier1_layer.diagnostics))
-	if show_vine_formations: pattern.reschedule_formations(pattern.sprite_growth_events)
-	if junction_layer == null:
-		junction_layer = JunctionLayer.new()
-		add_child(junction_layer)
-	if not junction_layer.prepare(pattern, Palette.theme_id(), growth_before, settled, preserve, at, restart, sprite_elapsed if restart else 0.0): push_error(str(junction_layer.diagnostics))
-	var events: Dictionary = ThemeEvents.collect(pattern, Palette.theme_id(), clockwork_visuals)
-	events.merge(junction_layer.events)
-	events.merge(tier1_layer.retirement_events())
-	if Palette.vines: events.merge(Vines.center_events(pattern, growth_before, settled))
 	var christmas := rendered_theme == "christmas_joy"
-	tier1_layer.visible = not christmas
-	junction_layer.visible = not christmas
+	var cells := {}
 	if christmas:
 		if winter == null:
 			winter = preload("res://scripts/winter_village.gd").new()
 			add_child(winter)
 		winter.transform = _sprite_view_transform().scaled_local(Vector2.ONE / 255.0)
-		winter.sync(board,preserve,growth_before)
-		if not settled:
-			pattern.duration = winter.schedule(pattern.arrivals)
-			pattern.sprite_visual_duration = pattern.duration
+		if restart:
+			winter.sync(board,preserve,growth_before)
+			if not settled: pattern.duration = winter.schedule(pattern.arrivals)
+		else:
+			pattern.duration = construction_state.schedule.duration
+		cells = winter.path_cells()
 	if winter != null: winter.visible = christmas
+	var okay := tier1_layer.prepare(pattern, Palette.theme_id(), growth_before, settled, preserve, at, restart, sprite_elapsed if restart else 0.0, sprite_reverse, cells)
+	if not okay: push_error("Tier 1 preparation failed: " + str(tier1_layer.diagnostics))
+	if show_vine_formations: pattern.reschedule_formations(pattern.sprite_growth_events)
+	if junction_layer == null:
+		junction_layer = JunctionLayer.new()
+		add_child(junction_layer)
+	if not junction_layer.prepare(pattern, Palette.theme_id(), growth_before, settled, preserve, at, restart, sprite_elapsed if restart else 0.0, cells): push_error(str(junction_layer.diagnostics))
+	var events: Dictionary = ThemeEvents.collect(pattern, Palette.theme_id(), clockwork_visuals)
+	events.merge(junction_layer.events)
+	events.merge(tier1_layer.retirement_events())
+	if Palette.vines: events.merge(Vines.center_events(pattern, growth_before, settled))
 	construction_state.reconcile(events, 0.0 if settled else maxf(pattern.duration, pattern.sprite_visual_duration), at, settled, preserve, restart)
 	clock = construction_state.schedule.clock
 	growing = construction_state.schedule.running()

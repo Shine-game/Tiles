@@ -85,7 +85,7 @@ func load_sprite(path: String) -> Dictionary:
 	_records[path] = record.duplicate(true)
 	return record
 
-func prepare(model, theme: String, before: Array, settled: bool, preserve: bool, at: float, restart: bool, elapsed: float) -> bool:
+func prepare(model, theme: String, before: Array, settled: bool, preserve: bool, at: float, restart: bool, elapsed: float, cells: Dictionary = {}) -> bool:
 	diagnostics.clear()
 	var next_events: Dictionary = {}
 	var next_specs: Dictionary = {}
@@ -127,7 +127,9 @@ func prepare(model, theme: String, before: Array, settled: bool, preserve: bool,
 			next_events[previous_id].old = true
 			next_specs[previous_id] = specs[previous_id]
 	for cell: Vector2i in model.arrivals:
-		var mask := Topology.neighbor_mask(model.board, cell)
+		var presentation: Dictionary = cells.get(cell, {})
+		var mask: int = presentation.mask if presentation.has("mask") else Topology.neighbor_mask(model.board, cell)
+		if mask < 0: continue
 		var shape := role(Topology.shape(mask), config)
 		if not loaded.has(shape): continue
 		var color := Topology.value(model.board, cell)
@@ -176,7 +178,11 @@ func prepare(model, theme: String, before: Array, settled: bool, preserve: bool,
 			continue
 		next_events[id] = {"start": start, "end": start, "old": old, "revision": revision, "owner": cell, "kind": "junction"}
 		next_specs[id] = {"asset": record.texture, "source_transform": transform, "lifecycle": "external", "material": null}
-		if record.color_role != "original":
+		if presentation.has("material"):
+			next_specs[id].material = presentation.material
+			next_events[id].old = true # Visibility is driven by the shared material.
+			next_events[id].shared_mask = presentation.material != null
+		elif record.color_role != "original":
 			var target := Palette.accent(color) if record.color_role == "opposite" else Palette.pigment(color)
 			next_specs[id].material = Renderer.material(Reveal, {"recolor": true, "palette_source": record.source_color, "palette_target": target, "reveal_progress": 1.0})
 	if Themes.profile(theme).hooks.growth == "vines":
@@ -199,10 +205,14 @@ func present(state, view_transform: Transform2D) -> bool:
 	if not renderer.sync(specs, self):
 		diagnostics.append_array(renderer.diagnostics)
 		return false
+	for id: String in specs:
+		renderer.stop_reveal(id)
+		if events[id].get("shared_mask", false): renderer.reveal(id, {"end": state.schedule.duration}, "")
 	advance(state)
 	return true
 
 func advance(state) -> void:
+	renderer.advance(state.schedule.clock)
 	for id: String in renderer.nodes:
 		var record: Dictionary = state.records.get(id, {})
 		var alpha := 1.0

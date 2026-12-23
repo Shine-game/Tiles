@@ -103,9 +103,12 @@ static func _texture(path: String) -> Texture2D:
 		if texture != null: _textures[path] = texture
 	return _textures.get(path)
 
+static func _image_path(value: Variant, root: String) -> String:
+	return path_for(value, root, "webp" if value is String and value.ends_with(".webp") else "png")
+
 static func occupancy(path: String) -> Dictionary:
-	var canonical := path_for(path, "res://", "png")
-	if canonical.is_empty(): return _failure(path, ["Expected a project PNG"])
+	var canonical := _image_path(path, "res://")
+	if canonical.is_empty(): return _failure(path, ["Expected a project PNG or WebP"])
 	if not _alpha.has(canonical):
 		var texture := _texture(canonical)
 		if texture == null: return _failure(canonical, ["Texture does not exist"])
@@ -224,9 +227,9 @@ static func load_sprite(source: Variant, root: String = "res://", settings_sourc
 	var image_paths: Dictionary = {}
 	var canvas: Array = data.get("canvas_px", [])
 	for variant: String in data.images:
-		var path := path_for(data.images[variant], loaded.root, "png")
+		var path := _image_path(data.images[variant], loaded.root)
 		if variant.is_empty() or path.is_empty():
-			errors.append("images." + variant + ": expected a project PNG")
+			errors.append("images." + variant + ": expected a project PNG or WebP")
 			continue
 		var texture := _texture(path)
 		if texture == null:

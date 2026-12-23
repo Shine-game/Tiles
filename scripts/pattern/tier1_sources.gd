@@ -6,7 +6,7 @@ const CellVariation = preload("res://scripts/pattern/cell_variation.gd")
 const Growth = preload("res://scripts/growth.gd")
 const Themes = preload("res://scripts/pattern/theme_registry.gd")
 
-static func descriptors(model, theme: String, before: Array) -> Array:
+static func descriptors(model, theme: String, before: Array, cells: Dictionary = {}) -> Array:
 	var result: Array = []
 	var config: Dictionary = Themes.profile(theme).get("tier1_artwork", {})
 	var layout: String = config.get("source_layout", "")
@@ -38,6 +38,9 @@ static func descriptors(model, theme: String, before: Array) -> Array:
 			for side in range(2):
 				var cell: Vector2i = edge.a if side == 0 else edge.b
 				var other: Vector2i = edge.b if side == 0 else edge.a
+				# A formation may cover an earlier path. Keep its original ports.
+				var mask: int = cells.get(cell, {}).get("mask", 15)
+				if mask < 0 or not (mask & (1 << Topology.DIRECTIONS.find(other - cell))): continue
 				var id := theme + "/%d/%d/%d/%d/%d" % [edge.color, cell.y, cell.x, other.y, other.x]
 				result.append({"id": id, "family": config.get("family", "default"), "color": edge.color, "context": {"origin_cells": Vector2(cell) + Vector2.ONE * 0.5, "size_cells": _size(config), "target_forward": Vector2(other - cell), "growth_forward": Vector2(edge.b - edge.a) * (-1.0 if int(edge.flow) < 0 else 1.0)}, "binding": {"event": edge, "stroke_seconds": config.get("stroke_seconds", Growth.STEP), "u_range": [0.0, 0.5] if side == 0 else [1.0, 0.5]}})
 	elif layout == "cell_centers":

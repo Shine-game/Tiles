@@ -4,7 +4,9 @@ const Palette = preload("res://scripts/palette.gd")
 const PRESS_SECONDS := 0.20
 const FADE_END := PRESS_SECONDS + 0.12
 const ART_START := FADE_END + 0.14
-const Clock = preload("res://scripts/clockwork_growth.gd")
+const Timing = preload("res://scripts/pattern/growth_schedule.gd")
+const Ordinary = preload("res://scripts/clockwork_sets.gd")
+const Renderer = preload("res://scripts/pattern/component_renderer.gd")
 const REVEAL = preload("res://shaders/winter_reveal.gdshader")
 const T = preload("res://scripts/pattern/topology.gd")
 const Art = preload("res://scripts/winter_art.gd")
@@ -27,6 +29,11 @@ var stamp := ColorRect.new()
 var stamp_ink := ShaderMaterial.new()
 var banks := ColorRect.new()
 var bank_ink := ShaderMaterial.new()
+var covered := {}
+var ground_parts := Renderer.new()
+var roof_parts := Renderer.new()
+var floors := Node2D.new()
+var fences := Node2D.new()
 var buildings := Node2D.new()
 var bulbs := Node2D.new()
 
@@ -35,10 +42,14 @@ func _init():
 	banks.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	bank_ink.shader = preload("res://shaders/winter_banks.gdshader")
 	banks.material = bank_ink
+	floors.use_parent_material = true
+	add_child(floors)
+	fences.use_parent_material = true
+	add_child(fences)
+	fences.draw.connect(_draw_fences)
 	add_child(banks)
 	buildings.use_parent_material = true
 	add_child(buildings)
-	buildings.draw.connect(_draw_buildings)
 	bulbs.use_parent_material = true
 	add_child(bulbs)
 	bulbs.draw.connect(_draw_lights)
@@ -51,19 +62,22 @@ func _init():
 func snapshot() -> Array:
 	var result := []
 	for p: Vector2i in plots:
-		result.append([p.x,p.y,plots[p],porches.get(p,-1)])
+		result.append([p.x,p.y,plots[p],porches.get(p,-1),covered.get(p,-1)])
 	return result
 
 func restore(records: Array):
 	plots.clear()
+	covered.clear()
 	porches.clear()
 	for row in records:
-		if not row is Array or row.size() not in [3,4]: continue
+		if not row is Array or row.size() not in [3,4,5]: continue
 		if not row[2] is String or (row[2]!="" and not planner.edges.has(row[2])): continue
 		if typeof(row[0]) not in [TYPE_INT,TYPE_FLOAT] or typeof(row[1]) not in [TYPE_INT,TYPE_FLOAT]: continue
 		var p := Vector2i(int(row[0]),int(row[1]))
 		plots[p]=row[2]
-		if row.size()==4 and typeof(row[3]) in [TYPE_INT,TYPE_FLOAT] and int(row[3]) in [0,1,2,3]:
+		if row.size()==5 and typeof(row[4]) in [TYPE_INT,TYPE_FLOAT] and int(row[4]) in range(16):
+			covered[p]=int(row[4])
+		if row.size()>=4 and typeof(row[3]) in [TYPE_INT,TYPE_FLOAT] and int(row[3]) in [0,1,2,3]:
 			porches[p]=int(row[3])
 
 func sync(board: Array, preserve: bool, before: Array = []):
@@ -84,11 +98,14 @@ func sync(board: Array, preserve: bool, before: Array = []):
 	for group in T.connected_formations(features,0,2):
 		for p in group.cells: tier3[p] = true
 	if not preserve:
+		covered.clear()
 		plots.clear()
 		porches.clear()
 		previous=[]
 	for p in plots.keys():
-		if not yard.has(p): plots.erase(p)
+		if not yard.has(p):
+			plots.erase(p)
+			covered.erase(p)
 	# Only exterior paths count. Shared plot edges are never entrances.
 	for p: Vector2i in yard:
 		var mask := 0
@@ -97,8 +114,11 @@ func sync(board: Array, preserve: bool, before: Array = []):
 			if not yard.has(q) and T.value(grid,q)==2: mask |= 1<<i
 		gates[p] = mask
 	planner.plan(plots,gates,porches,previous)
+	for p: Vector2i in planner.added:
+		if T.value(previous,p)==2: covered[p]=T.neighbor_mask(previous,p)
 	_sync_banks()
-	buildings.queue_redraw()
+	_sync_parts()
+	fences.queue_redraw()
 	queue_redraw()
 	bulbs.queue_redraw()
 	set_process(not tier3.is_empty())
@@ -130,46 +150,23 @@ func schedule(arrivals: Dictionary) -> float:
 	# participate in the reveal without receiving a second colored stamp.
 	var n := grid.size()
 	var footprint := Image.create(n,n,false,Image.FORMAT_R8)
-	var pending: Dictionary = planner.added.duplicate()
+	var starts := arrivals.duplicate()
+	for cell in planner.added: starts[cell] = 0.0
 	for p in arrivals:
 		if arrivals[p]<0: continue
-		pending[p]=true
 		footprint.set_pixelv(p,Color(1.0 if T.value(grid,p)==2 else 0.65,0,0))
-	if pending.is_empty(): return 0.0
+	var animation: Dictionary = Ordinary.vine().animation
+	var sweep := Timing.fronts(grid,starts,animation,true)
+	if sweep.is_empty(): return 0.0
 	var field := Image.create(grid.size(),grid.size(),false,Image.FORMAT_RGBAF)
 	field.fill(Color(-100,0,0,0))
-	var queue := []
-	# Start at the boundary with an existing same-color neighbor.
-	for p: Vector2i in pending.keys():
-		for d in D:
-			var q: Vector2i = p-d
-			if arrivals.get(q,INF)<0 and not planner.added.has(q) and T.value(grid,q)==T.value(grid,p):
-				queue.append([p,Clock.HALF_TRAVEL,d])
-				pending.erase(p)
-				break
 	var finish := 0.0
-	var cursor := 0
-	while cursor<queue.size() or not pending.is_empty():
-		if cursor==queue.size():
-			# A disconnected group starts from a single center.
-			var root: Vector2i = pending.keys()[0]
-			queue.append([root,0.0,Vector2i.ZERO])
-			pending.erase(root)
-		var entry: Array = queue[cursor]
-		cursor+=1
-		var cell: Vector2i = entry[0]
-		var start: float = entry[1]
-		var direction: Vector2i = entry[2]
-		var incoming := direction!=Vector2i.ZERO
-		field.set_pixelv(cell,Color(start,direction.x,direction.y,1 if incoming else 0))
-		var center := start+Clock.HALF_TRAVEL+Clock.REVEAL_TAIL if incoming else start
-		reveal[cell]=start+(2 if incoming else 1)*Clock.HALF_TRAVEL+Clock.REVEAL_TAIL
-		finish=maxf(finish,reveal[cell])
-		for d in D:
-			var neighbor: Vector2i = cell+d
-			if pending.has(neighbor) and T.value(grid,neighbor)==T.value(grid,cell):
-				queue.append([neighbor,center+Clock.CORE_EMIT_DELAY+Clock.HALF_TRAVEL,d])
-				pending.erase(neighbor)
+	for cell: Vector2i in sweep:
+		var front: Dictionary = sweep[cell]
+		var d: Vector2i = front.direction
+		field.set_pixelv(cell,Color(front.start,d.x,d.y,0 if d==Vector2i.ZERO else 1))
+		reveal[cell]=front.end
+		finish=maxf(finish,front.end)
 	var ink := ShaderMaterial.new()
 	ink.shader=REVEAL
 	var fronts := ImageTexture.create_from_image(field)
@@ -182,8 +179,8 @@ func schedule(arrivals: Dictionary) -> float:
 	stamp.show()
 	for layer in [ink,bank_ink,stamp_ink]:
 		layer.set_shader_parameter("fronts",fronts)
-		layer.set_shader_parameter("travel_seconds",Clock.HALF_TRAVEL)
-		layer.set_shader_parameter("reveal_tail_seconds",Clock.REVEAL_TAIL)
+		layer.set_shader_parameter("travel_seconds",animation.duration_seconds)
+		layer.set_shader_parameter("reveal_tail_seconds",animation.tail_seconds)
 	bank_ink.set_shader_parameter("revealing",true)
 	material=ink
 	advance(0.0)
@@ -206,28 +203,25 @@ func advance(clock: float):
 	material.set_shader_parameter("visual_clock",clock)
 	material.set_shader_parameter("world_to_grid",global_transform.scaled_local(Vector2.ONE*SIZE).affine_inverse())
 
-func _stamp(key: String, center: Vector2, turns: int = 0, mirror: bool = false, layer: Node2D = self):
-	layer.draw_set_transform(center,turns*PI/2,Vector2(-1,1) if mirror else Vector2.ONE)
-	layer.draw_texture(Art.TEXTURES[key],-HALF)
-	layer.draw_set_transform(Vector2.ZERO)
+# Omit cells without underlying paths. Covered paths retain their original
+# geometry and never receive the new formation's reveal mask.
+func path_cells() -> Dictionary:
+	var cells := {}
+	for y in grid.size():
+		for x in grid[y].size():
+			var p := Vector2i(x,y)
+			if grid[y][x]==1:
+				cells[p]={"mask":-1}
+			elif plots.has(p):
+				cells[p]={"mask":covered.get(p,-1),"material":null}
+			elif grid[y][x]==2:
+				cells[p]={"material":material if reveal.has(p) else null}
+	return cells
 
-func _path(center: Vector2, mask: int):
-	var spec := T.canonical(mask)
-	var r: int = spec.turns
-	if mask == 0:
-		_stamp("woodpile_closed_half",center,r+1)
-		_stamp("woodpile_closed_half",center,r+3)
-		return
-	for i in [3,0,1,2]:
-		if spec.mask & (1<<i): _stamp("path_half",center,r+i+1)
-	# Extend the canonical north endpoint south without adding a logical link.
-	if spec.mask == 1: _stamp("path_half",center,r+3)
-	if spec.mask in [3,11,15]: _stamp({3:"path_bend",11:"path_tee",15:"path_cross"}[spec.mask],center,r)
+func _draw_fences():
+	for p: Vector2i in plots: _yard(p)
 
-func _yard(p: Vector2i, center: Vector2):
-	_stamp("packed_yard_floor",center)
-	for i in 4:
-		if gates[p] & (1<<i): _stamp("path_half",center,i+1)
+func _yard(p: Vector2i):
 	# Clip each rotated fence vertex to the quadrant belonging to this cell.
 	for j in 4:
 		var vertex: Vector2i = p - QUADS[j]
@@ -238,9 +232,9 @@ func _yard(p: Vector2i, center: Vector2):
 		var part: Array = Art.VERTICES[mask]
 		var corner: Vector2i = QUADS[posmod(j-part[1],4)]
 		var src := Rect2(Vector2(corner+Vector2i.ONE)*127.5,HALF)
-		draw_set_transform(Vector2(vertex*SIZE),part[1]*PI/2)
-		draw_texture_rect_region(Art.TEXTURES[part[0]],Rect2(src.position-HALF,HALF),src)
-		draw_set_transform(Vector2.ZERO)
+		fences.draw_set_transform(Vector2(vertex*SIZE),part[1]*PI/2)
+		fences.draw_texture_rect_region(Art.TEXTURES[part[0]],Rect2(src.position-HALF,HALF),src)
+		fences.draw_set_transform(Vector2.ZERO)
 
 func _draw():
 	for y in grid.size():
@@ -255,28 +249,43 @@ func _draw():
 					if mask & (1<<i): draw_line(center,center+Vector2(D[i])*128,ink,radius*1.6)
 				draw_rect(Rect2(center-Vector2.ONE*radius,Vector2.ONE*radius*2),ink)
 				draw_rect(Rect2(center-Vector2.ONE*(radius-10),Vector2.ONE*(radius-10)*2),Color("71ae89"),false,5)
-			elif plots.has(p): _yard(p,center)
-			elif grid[y][x]==2: _path(center,mask)
 
-func _draw_buildings():
+func _part(key: String, cell: Vector2i, turns: int = 0, mirror: bool = false) -> Dictionary:
+	return {"asset":Art.TEXTURES[key],"position_cells":Vector2(cell)+Vector2.ONE*0.5,
+		"pixels_per_cell":SIZE,"use_parent_material":true,"quarter_turns":turns,"flip_h":mirror,"lifecycle":"external"}
+
+func _sync_parts():
 	lamps.clear()
+	var specs := {}
+	var roofs := {}
 	for y in grid.size():
 		for x in grid[y].size():
 			var cell := Vector2i(x,y)
-			if grid[y][x]==2 and T.neighbor_mask(grid,cell)==0:
-				_stamp("woodpile",Vector2(cell*SIZE)+HALF,0,false,buildings)
+			if grid[y][x]!=2: continue
+			var mask: int = covered.get(cell,-1) if plots.has(cell) else T.neighbor_mask(grid,cell)
+			if mask==0:
+				for turn in [1,3]:
+					var bank := _part("woodpile_closed_half",cell,turn)
+					bank.z_index=-2
+					bank.use_parent_material=not covered.has(cell)
+					specs["bank/%s/%d"%[cell,turn]]=bank
 	for p: Vector2i in plots:
+		specs["floor/"+str(p)]=_part("packed_yard_floor",p)
+		for i in 4:
+			if gates[p] & (1<<i): specs["gate/%s/%d"%[p,i]]=_part("path_half",p,i+1)
 		var code: String = plots[p]
 		if code.is_empty(): continue
 		var center := Vector2(p*SIZE)+HALF
-		if porches.has(p): _stamp("porch",center,porches[p]+1,false,buildings)
-		_stamp({"N":"house_north","S":"house_south","C":"house_north_centered"}[code[0]],center,int(code[1]),code.ends_with("m"),buildings)
+		if porches.has(p): roofs["porch/"+str(p)]=_part("porch",p,porches[p]+1)
+		var key: String = {"N":"house_north","S":"house_south","C":"house_north_centered"}[code[0]]
+		roofs["roof/"+str(p)]=_part(key,p,int(code[1]),code.ends_with("m"))
 		if tier3.has(p):
 			for i in 4:
 				if plots.get(p+D[i],"")!="": continue
 				for offset in [-72,0,72]:
 					lamps.append(center+Vector2(D[i])*100+Vector2(D[(i+1)%4])*offset)
-	bulbs.queue_redraw()
+	if not ground_parts.sync(specs,floors): push_error(str(ground_parts.diagnostics))
+	if not roof_parts.sync(roofs,buildings): push_error(str(roof_parts.diagnostics))
 
 func _process(delta: float):
 	if not is_visible_in_tree() or lamps.is_empty(): return

@@ -1,6 +1,7 @@
 class_name PatternGrowthSchedule
 extends RefCounted
 
+const Topology = preload("res://scripts/pattern/topology.gd")
 const SETTLED_AT := -100.0
 var clock := 0.0
 var duration := 0.0
@@ -84,3 +85,43 @@ static func field_end(fronts: Array, from_u: float = 0.0, to_u: float = 1.0) -> 
 	var finish := -INF
 	for u: float in points: finish = maxf(finish, field_arrival(fronts, u))
 	return finish
+
+# Propagate a front from each existing neighbor. A disconnected component
+# either starts at all its centers or grows sequentially from its first cell.
+static func fronts(board: Array, arrivals: Dictionary, animation: Dictionary, sequential: bool = false) -> Dictionary:
+	var travel: float = animation.duration_seconds
+	var tail: float = animation.tail_seconds
+	var delay: float = animation.center_emit_delay_seconds
+	var pending := {}
+	for cell: Vector2i in arrivals:
+		if arrivals[cell] >= 0: pending[cell] = true
+	var result := {}
+	for cell: Vector2i in pending.keys():
+		for direction: Vector2i in Topology.DIRECTIONS:
+			var source := cell - direction
+			if arrivals.get(source, INF) < 0 and Topology.value(board, source) == Topology.value(board, cell):
+				result[cell] = {"start": travel, "direction": direction}
+				pending.erase(cell)
+				break
+	var queue := result.keys()
+	var cursor := 0
+	while cursor < queue.size() or not pending.is_empty():
+		if cursor == queue.size():
+			for root: Vector2i in pending.keys():
+				result[root] = {"start": 0.0, "direction": Vector2i.ZERO}
+				queue.append(root)
+				pending.erase(root)
+				if sequential: break
+		var cell: Vector2i = queue[cursor]
+		cursor += 1
+		var front: Dictionary = result[cell]
+		var incoming: bool = front.direction != Vector2i.ZERO
+		front.center = front.start + travel + tail if incoming else 0.0
+		front.end = front.start + (2 if incoming else 1) * travel + tail
+		for direction: Vector2i in Topology.DIRECTIONS:
+			var other := cell + direction
+			if pending.has(other) and Topology.value(board, other) == Topology.value(board, cell):
+				result[other] = {"start": front.center + delay + travel, "direction": direction}
+				queue.append(other)
+				pending.erase(other)
+	return result

@@ -25,7 +25,7 @@
       "minProperties": 1,
       "additionalProperties": {
         "type": "string",
-        "pattern": ".+\\.png$"
+        "pattern": ".+\\.(png|webp)$"
       }
     },
     "canvas_px": {
