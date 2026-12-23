@@ -22,6 +22,7 @@ var grid: Array
 var plots := {}
 var gates := {}
 var green := {}
+var forest := preload("res://scripts/winter_forest.gd").new()
 var tier3 := {}
 var lamps := []
 var elapsed := 0.0
@@ -29,6 +30,7 @@ var stamp := ColorRect.new()
 var stamp_ink := ShaderMaterial.new()
 var banks := ColorRect.new()
 var bank_ink := ShaderMaterial.new()
+var masked_layers := [bank_ink,forest.fir_ink,forest.lake_ink]
 var covered := {}
 var ground_parts := Renderer.new()
 var roof_parts := Renderer.new()
@@ -38,6 +40,7 @@ var buildings := Node2D.new()
 var bulbs := Node2D.new()
 
 func _init():
+	set_notify_transform(true)
 	z_index = 2
 	banks.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	bank_ink.shader = preload("res://shaders/winter_banks.gdshader")
@@ -61,19 +64,27 @@ func _init():
 
 func snapshot() -> Array:
 	var result := []
+	for p: Vector2i in forest.trees: result.append([p.x,p.y,"tree"])
 	for p: Vector2i in plots:
 		result.append([p.x,p.y,plots[p],porches.get(p,-1),covered.get(p,-1)])
 	return result
 
 func restore(records: Array):
+	forest.trees.clear()
+	forest.surface.clear()
+	forest.understory.clear()
 	plots.clear()
 	covered.clear()
 	porches.clear()
 	for row in records:
 		if not row is Array or row.size() not in [3,4,5]: continue
-		if not row[2] is String or (row[2]!="" and not planner.edges.has(row[2])): continue
 		if typeof(row[0]) not in [TYPE_INT,TYPE_FLOAT] or typeof(row[1]) not in [TYPE_INT,TYPE_FLOAT]: continue
 		var p := Vector2i(int(row[0]),int(row[1]))
+		if not row[2] is String: continue
+		if row[2]=="tree":
+			forest.trees[p]=true
+			continue
+		if row[2]!="" and not planner.edges.has(row[2]): continue
 		plots[p]=row[2]
 		if row.size()==5 and typeof(row[4]) in [TYPE_INT,TYPE_FLOAT] and int(row[4]) in range(16):
 			covered[p]=int(row[4])
@@ -113,13 +124,13 @@ func sync(board: Array, preserve: bool, before: Array = []):
 			var q: Vector2i = p + D[i]
 			if not yard.has(q) and T.value(grid,q)==2: mask |= 1<<i
 		gates[p] = mask
+	forest.plan(features,green,preserve,previous if previous != grid else [])
 	planner.plan(plots,gates,porches,previous)
 	for p: Vector2i in planner.added:
 		if T.value(previous,p)==2: covered[p]=T.neighbor_mask(previous,p)
 	_sync_banks()
 	_sync_parts()
 	fences.queue_redraw()
-	queue_redraw()
 	bulbs.queue_redraw()
 	set_process(not tier3.is_empty())
 
@@ -146,12 +157,13 @@ func _sync_banks():
 
 # The board clock drives both the shader and the completion signal.
 func schedule(arrivals: Dictionary) -> float:
-	# Only the played cells press down. Older paths joining a village
+	# Only the played cells press down. Older paths joining a formation
 	# participate in the reveal without receiving a second colored stamp.
 	var n := grid.size()
 	var footprint := Image.create(n,n,false,Image.FORMAT_R8)
 	var starts := arrivals.duplicate()
 	for cell in planner.added: starts[cell] = 0.0
+	for cell in forest.added: starts[cell] = 0.0
 	for p in arrivals:
 		if arrivals[p]<0: continue
 		footprint.set_pixelv(p,Color(1.0 if T.value(grid,p)==2 else 0.65,0,0))
@@ -177,11 +189,11 @@ func schedule(arrivals: Dictionary) -> float:
 	stamp_ink.set_shader_parameter("first",Palette.tile(1))
 	stamp_ink.set_shader_parameter("second",Palette.tile(2))
 	stamp.show()
-	for layer in [ink,bank_ink,stamp_ink]:
+	for layer in masked_layers + [ink,stamp_ink]:
 		layer.set_shader_parameter("fronts",fronts)
 		layer.set_shader_parameter("travel_seconds",animation.duration_seconds)
 		layer.set_shader_parameter("reveal_tail_seconds",animation.tail_seconds)
-	bank_ink.set_shader_parameter("revealing",true)
+	for layer in masked_layers: layer.set_shader_parameter("revealing",true)
 	material=ink
 	advance(0.0)
 	return ART_START+finish
@@ -197,9 +209,9 @@ func advance(clock: float):
 	if reveal.is_empty():
 		stamp.hide()
 		material=null
-		bank_ink.set_shader_parameter("revealing",false)
+		for layer in masked_layers: layer.set_shader_parameter("revealing",false)
 		return
-	bank_ink.set_shader_parameter("visual_clock",clock)
+	for layer in masked_layers: layer.set_shader_parameter("visual_clock",clock)
 	material.set_shader_parameter("visual_clock",clock)
 	material.set_shader_parameter("world_to_grid",global_transform.scaled_local(Vector2.ONE*SIZE).affine_inverse())
 
@@ -236,19 +248,11 @@ func _yard(p: Vector2i):
 		fences.draw_texture_rect_region(Art.TEXTURES[part[0]],Rect2(src.position-HALF,HALF),src)
 		fences.draw_set_transform(Vector2.ZERO)
 
-func _draw():
-	for y in grid.size():
-		for x in grid[y].size():
-			var p := Vector2i(x,y)
-			var center := Vector2(p*SIZE)+HALF
-			var mask := T.neighbor_mask(grid,p)
-			if grid[y][x]==1:
-				var radius := 110 if green.has(p) else 82
-				var ink := Color("27705a") if not tier3.has(p) else Color("185143")
-				for i in 4:
-					if mask & (1<<i): draw_line(center,center+Vector2(D[i])*128,ink,radius*1.6)
-				draw_rect(Rect2(center-Vector2.ONE*radius,Vector2.ONE*radius*2),ink)
-				draw_rect(Rect2(center-Vector2.ONE*(radius-10),Vector2.ONE*(radius-10)*2),Color("71ae89"),false,5)
+func _notification(what: int):
+	if what == NOTIFICATION_TRANSFORM_CHANGED:
+		var inverse := global_transform.scaled_local(Vector2.ONE*SIZE).affine_inverse()
+		forest.fir_ink.set_shader_parameter("world_to_grid",inverse)
+		if material != null: material.set_shader_parameter("world_to_grid",inverse)
 
 func _part(key: String, cell: Vector2i, turns: int = 0, mirror: bool = false) -> Dictionary:
 	return {"asset":Art.TEXTURES[key],"position_cells":Vector2(cell)+Vector2.ONE*0.5,
@@ -258,6 +262,7 @@ func _sync_parts():
 	lamps.clear()
 	var specs := {}
 	var roofs := {}
+	forest.parts(grid,specs,roofs,SIZE)
 	for y in grid.size():
 		for x in grid[y].size():
 			var cell := Vector2i(x,y)

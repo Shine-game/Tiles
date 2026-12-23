@@ -77,7 +77,7 @@ func run() -> void:
 			var specs: Dictionary = game.board_view.junction_layer.specs
 			check(game.board_view.junction_layer.diagnostics.is_empty(), "Every connection mask is supported")
 			if color == 1 or shape == "straight":
-				check(not specs.has(id), "No junction overlay on green mockups or straight middles")
+				check(not specs.has(id), "No junction overlay on forest paths or straight middles")
 				continue
 			var key: String = {"isolated":"woodpile","endpoint":"path_half","bend":"path_bend","t":"path_tee","cross":"path_cross"}[shape]
 			check(specs.has(id) and specs[id].asset == Art.TEXTURES[key], "Correct artwork for mask %d"%mask)

@@ -39,7 +39,7 @@ func run() -> void:
 		check(board.construction_state.schedule.duration >= board.pattern.sprite_visual_duration, "Gate includes decoration tails: " + theme)
 		var expected := Sources.descriptors(board.pattern, theme, empty)
 		if theme == "christmas_joy":
-			expected = expected.filter(func(item): return item.color == 2) # Green mockups have no sprites.
+			expected = expected.filter(func(item): return item.color == 2) # Forest paths use individual firs instead of half-arms.
 		check(layer.plans.size() == expected.size(), "Every structural attachment is presented exactly once: " + theme)
 		for item: Dictionary in expected:
 			var plan: Dictionary = layer.plans[item.id]
