@@ -38,7 +38,7 @@ func run():
 	var old := grid.duplicate(true)
 	grid[4][3]=1
 	v.sync(grid,true,old)
-	check(v.forest.lake.size()==2 and v.forest.lake.has(Vector2i(3,3)),"Second protrusion makes a narrow lake")
+	check(v.forest.lake.size()==6 and v.forest.flooded.size()==4 and v.forest.lake.has(a),"Second protrusion freezes the full 3x2 footprint")
 	check(v.roof_parts.nodes["tree/"+str(a)]==tree,"Westward expansion keeps the original tree")
 	check(v.forest.added.size()==2 and v.forest.understory.has(Vector2i(3,3)),"Original fir remains under the new shore")
 	v.sync(old,true,grid)
@@ -50,12 +50,12 @@ func run():
 	old=grid.duplicate(true)
 	grid[4][3]=1
 	v.sync(grid,true,old)
-	check(v.forest.trees.has(a) and v.forest.trees.has(b) and v.forest.lake.size()==2,"Merged trees retain both snow islands")
+	check(v.forest.trees.has(a) and v.forest.trees.has(b) and v.forest.lake.size()==10 and v.forest.flooded.size()==8,"Merged trees share a continuous lake")
 	var saved: Array = JSON.parse_string(JSON.stringify(v.snapshot()))
 	v.sync([],false)
 	v.restore(saved)
 	v.sync(grid,true,grid)
-	check(v.forest.trees.has(a) and v.forest.trees.has(b) and v.forest.lake.size()==2,"Save restores both trees")
+	check(v.forest.trees.has(a) and v.forest.trees.has(b) and v.forest.lake.size()==10,"Save restores both trees and ice")
 	v.queue_free()
 	await process_frame
 	if DisplayServer.get_name()!="headless": await check_pixels()
@@ -101,5 +101,39 @@ func check_pixels():
 				if open.get_pixel(x,y).a>0.1: overhang+=1
 				if clipped.get_pixel(x,y).a>0.1: leaks+=1
 	check(overhang>0 and leaks==0 and changed==0,"Overhang %d, occupied leaks %d, changed interior %d"%[overhang,leaks,changed])
+	# The smallest expansion should leave visible ice on all three
+	# exposed sides of the tree. Check shimmer against a stationary bank.
+	v.floors.show()
+	v.buildings.show()
+	var square := Rules.empty_board(5)
+	for p in Village.T.support_cells(Vector2i.ONE): square[p.y][p.x]=1
+	v.sync(square,false)
+	var lake := square.duplicate(true)
+	lake[1][3]=1
+	lake[2][3]=1
+	v.sync(lake,true,square)
+	await RenderingServer.frame_post_draw
+	var first := viewport.get_texture().get_image()
+	await create_timer(0.65).timeout
+	await RenderingServer.frame_post_draw
+	var second := viewport.get_texture().get_image()
+	var shimmer := 0
+	var moving_bank := 0
+	for y in range(100,300):
+		for x in range(100,400):
+			if first.get_pixel(x,y)==second.get_pixel(x,y): continue
+			if y<120 or y>=280: moving_bank+=1
+			elif x>300: shimmer+=1
+	check(shimmer>100 and moving_bank==0,"Shimmer stays on ice")
+	check(first.get_pixel(310,200).r < first.get_pixel(310,136).r,"Deep ice has a stronger blue tint")
+	v.buildings.hide()
+	await RenderingServer.frame_post_draw
+	var bare := viewport.get_texture().get_image()
+	var clearance := 100
+	for y in range(100,300):
+		for x in range(100,300):
+			if bare.get_pixel(x,y).b-first.get_pixel(x,y).b>0.15:
+				clearance=mini(clearance,mini(x-100,mini(y-100,299-y)))
+	check(clearance>=30 and clearance<60,"Tree leaves visible shoreline at 100 px per cell (%d px)"%clearance)
 	viewport.queue_free()
 	await process_frame
