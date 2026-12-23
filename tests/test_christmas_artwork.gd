@@ -38,7 +38,13 @@ func run() -> void:
 			for x: int in [2, 3]:
 				board[y][x] = 1
 		view.animate_growth(Rules.empty_board(n), board)
+		check(view.winter.bank_ink.get_shader_parameter("revealing"), "Snow follows the reveal clock")
 		view.advance_growth(100.0)
+		check(not view.winter.bank_ink.get_shader_parameter("revealing"), "Snow settles with artwork")
+		check(not view.occupied_platform.visible and view.surface_depth()==0, "Snow has no raised slab")
+		check(view._point(Vector2.ZERO).is_equal_approx(view.field.position), "Artwork reaches the ice opening")
+		check(view.board_frame.material.get_shader_parameter("occupied")==view.occupied_platform.mask_texture, "Ice rim follows board occupancy")
+		check(view.winter.banks.get_index()<view.winter.buildings.get_index(), "Roof artwork sits above compression")
 		check(view.tier1_layer.diagnostics.is_empty(), str(view.tier1_layer.diagnostics))
 		check(view.junction_layer.diagnostics.is_empty(), str(view.junction_layer.diagnostics))
 		check(view.tier1_layer.z_index > view.occupied_platform.z_index, "Snow paths draw above the platform")
@@ -98,6 +104,7 @@ func run() -> void:
 		check(background.z_index == game.board_view.occupied_platform.z_index and background.get_index() > game.board_view.occupied_platform.get_index(), "Underlay covers the platform face beneath the artwork")
 		check(background.transform.is_equal_approx(game.board_view._sprite_view_transform()), "Underlay follows grid scale and placement")
 	game._select_theme("vines")
+	check(game.board_view.board_frame.material==null and game.board_view.surface_depth()>0, "Vines restores the regular frame and depth")
 	check(not game.board_view.snow_floor.visible, "Vines restores its original board floor")
 	check(not game.board_view.occupied_background.visible, "Other themes do not inherit the snow underlay")
 	game.sounds.deactivate()

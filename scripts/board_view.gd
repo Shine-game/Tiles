@@ -402,7 +402,7 @@ func update_geometry() -> void:
 	var edge_allowance: float = 3.0 * Platform.SOURCE_DEPTH / Platform.SOURCE_CELL + 0.02
 	pitch = maxf(1, minf((side - 16.0) / board.size(), (side - 2.0) / (board.size() + 2 * edge_allowance)))
 	grid_inset = maxf(8, (side - board.size() * pitch) / 2)
-	if flush_frame:
+	if flush_frame or rendered_theme=="christmas_joy":
 		pitch = side / board.size()
 		grid_inset = 0.0
 	if winter != null and winter.visible: winter.transform = _sprite_view_transform().scaled_local(Vector2.ONE / 255.0)
@@ -412,7 +412,20 @@ func update_geometry() -> void:
 		occupied_platform.configure(_point(Vector2.ZERO), pitch, Palette.platform_color(), coral_reef, 4.0 if clockwork else -1.0, true)
 		# A completed photograph fills the rectangular opening, including corners.
 		occupied_platform.material.set_shader_parameter("corner_ratio",0.0 if complete_background else 0.16)
-		occupied_platform.visible = occupied_platform.occupancy_bytes.has(255)
+		var stamped := rendered_theme=="christmas_joy"
+		occupied_platform.visible = not stamped and occupied_platform.occupancy_bytes.has(255)
+		if occupied_background != null:
+			occupied_background.modulate.a = 0.14 if stamped else 1.0
+		if stamped:
+			if board_frame.material == null:
+				board_frame.material = ShaderMaterial.new()
+				board_frame.material.shader = preload("res://shaders/winter_frame.gdshader")
+			board_frame.material.set_shader_parameter("snow",snow_floor.texture)
+			board_frame.material.set_shader_parameter("occupied",occupied_platform.mask_texture)
+			board_frame.material.set_shader_parameter("opening",field.size)
+			board_frame.material.set_shader_parameter("inset",board_frame.thin_rim)
+		else:
+			board_frame.material = null
 	if clockwork_visuals != null:
 		clockwork_visuals.position = _point(Vector2.ZERO)
 		clockwork_visuals.scale = Vector2.ONE * pitch / 256.0
@@ -461,6 +474,7 @@ func _sync_axes() -> void:
 		axes_overlay.configure(Rect2(_point(Vector2.ZERO), Vector2.ONE * board.size() * pitch), pitch)
 
 func surface_depth() -> float:
+	if rendered_theme=="christmas_joy": return 0.0
 	return 4.0 if clockwork else Platform.depth(pitch)
 
 func _floor_point(position_in_grid: Vector2) -> Vector2:

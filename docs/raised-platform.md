@@ -28,3 +28,17 @@ Clockwork Workshop adds a theme-specific fixed 4-UI-unit depth using the same oc
 ## Completed gallery backgrounds
 
 Gallery capture sets `BoardView.complete_background` before building the saved view. Its separate surface occupancy fills every empty cell, while growth and ornament models keep the original logical board. Vines and Labyrinth use plain raised ground; Coral Reef and Clockwork add their existing coordinate-selected ground textures to empty cells without decorations. The full surface mask removes seams and internal walls across the filled background. Live play keeps ordinary occupancy. Completed artwork uses `/complete-background-v1` in its gallery appearance identity to preserve existing captures and deduplicate new ones separately.
+
+## Christmas Joy
+
+Placed artwork sits at grid level. The board keeps its occupancy texture for
+the ice frame but hides the extruded slab. Empty border cells let powder
+overlap the inner ice lip. Occupied cells expose the darker inside edge.
+The frame uses the same opening in gameplay and gallery captures.
+
+The snowbank mask stores cardinal path ports, corner occupancy and the
+isolated woodpile flag. A full-length endpoint has two visual ports.
+The shader shades the slopes inside red cells only, between the ground
+and building layers, using the same reveal field as the artwork.
+Run tests/render_winter_banks.gd with a graphics display to verify the
+light direction, continuous path centers and unchanged neighboring pixels.

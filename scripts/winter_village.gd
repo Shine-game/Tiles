@@ -19,10 +19,20 @@ var green := {}
 var tier3 := {}
 var lamps := []
 var elapsed := 0.0
+var banks := ColorRect.new()
+var bank_ink := ShaderMaterial.new()
+var buildings := Node2D.new()
 var bulbs := Node2D.new()
 
 func _init():
 	z_index = 2
+	banks.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	bank_ink.shader = preload("res://shaders/winter_banks.gdshader")
+	banks.material = bank_ink
+	add_child(banks)
+	buildings.use_parent_material = true
+	add_child(buildings)
+	buildings.draw.connect(_draw_buildings)
 	bulbs.use_parent_material = true
 	add_child(bulbs)
 	bulbs.draw.connect(_draw_lights)
@@ -75,9 +85,32 @@ func sync(board: Array, preserve: bool, before: Array = []):
 			if not yard.has(q) and T.value(grid,q)==2: mask |= 1<<i
 		gates[p] = mask
 	planner.plan(plots,gates,porches,previous)
+	_sync_banks()
+	buildings.queue_redraw()
 	queue_redraw()
 	bulbs.queue_redraw()
 	set_process(not tier3.is_empty())
+
+# Encode the same ports and corner quadrants used by the fence artwork.
+# Only red cells have coverage. No neighboring cell receives a shadow.
+func _sync_banks():
+	var n := grid.size()
+	bank_ink.set_shader_parameter("revealing",false)
+	banks.visible = n>0
+	if n==0: return
+	var shapes := Image.create(n,n,false,Image.FORMAT_RGBA8)
+	for y in n:
+		for x in n:
+			if grid[y][x]!=2: continue
+			var p := Vector2i(x,y)
+			var sides := T.neighbor_mask(grid,p)
+			if T.shape(sides)=="endpoint": sides |= T.rotate_mask(sides,2)
+			var corners := 0
+			for i in 4:
+				if T.value(grid,p+D[i]+D[(i+3)%4])==2: corners |= 1<<i
+			shapes.set_pixelv(p,Color8(sides,corners,255 if sides==0 else 0,255))
+	banks.size = Vector2.ONE*n*SIZE
+	bank_ink.set_shader_parameter("shapes",ImageTexture.create_from_image(shapes))
 
 # The board clock drives both the shader and the completion signal.
 func schedule(arrivals: Dictionary) -> float:
@@ -121,9 +154,12 @@ func schedule(arrivals: Dictionary) -> float:
 				pending.erase(neighbor)
 	var ink := ShaderMaterial.new()
 	ink.shader=REVEAL
-	ink.set_shader_parameter("fronts",ImageTexture.create_from_image(field))
-	ink.set_shader_parameter("travel_seconds",Clock.HALF_TRAVEL)
-	ink.set_shader_parameter("reveal_tail_seconds",Clock.REVEAL_TAIL)
+	var fronts := ImageTexture.create_from_image(field)
+	for layer in [ink,bank_ink]:
+		layer.set_shader_parameter("fronts",fronts)
+		layer.set_shader_parameter("travel_seconds",Clock.HALF_TRAVEL)
+		layer.set_shader_parameter("reveal_tail_seconds",Clock.REVEAL_TAIL)
+	bank_ink.set_shader_parameter("revealing",true)
 	material=ink
 	advance(0.0)
 	return finish
@@ -134,14 +170,16 @@ func advance(clock: float):
 		if reveal[p]<=clock: reveal.erase(p)
 	if reveal.is_empty():
 		material=null
+		bank_ink.set_shader_parameter("revealing",false)
 		return
+	bank_ink.set_shader_parameter("visual_clock",clock)
 	material.set_shader_parameter("visual_clock",clock)
 	material.set_shader_parameter("world_to_grid",global_transform.scaled_local(Vector2.ONE*SIZE).affine_inverse())
 
-func _stamp(key: String, center: Vector2, turns: int = 0, mirror: bool = false):
-	draw_set_transform(center,turns*PI/2,Vector2(-1,1) if mirror else Vector2.ONE)
-	draw_texture(Art.TEXTURES[key],-HALF)
-	draw_set_transform(Vector2.ZERO)
+func _stamp(key: String, center: Vector2, turns: int = 0, mirror: bool = false, layer: Node2D = self):
+	layer.draw_set_transform(center,turns*PI/2,Vector2(-1,1) if mirror else Vector2.ONE)
+	layer.draw_texture(Art.TEXTURES[key],-HALF)
+	layer.draw_set_transform(Vector2.ZERO)
 
 func _path(center: Vector2, mask: int):
 	var spec := T.canonical(mask)
@@ -149,7 +187,6 @@ func _path(center: Vector2, mask: int):
 	if mask == 0:
 		_stamp("woodpile_closed_half",center,r+1)
 		_stamp("woodpile_closed_half",center,r+3)
-		_stamp("woodpile",center)
 		return
 	for i in [3,0,1,2]:
 		if spec.mask & (1<<i): _stamp("path_half",center,r+i+1)
@@ -176,7 +213,6 @@ func _yard(p: Vector2i, center: Vector2):
 		draw_set_transform(Vector2.ZERO)
 
 func _draw():
-	lamps.clear()
 	for y in grid.size():
 		for x in grid[y].size():
 			var p := Vector2i(x,y)
@@ -191,12 +227,20 @@ func _draw():
 				draw_rect(Rect2(center-Vector2.ONE*(radius-10),Vector2.ONE*(radius-10)*2),Color("71ae89"),false,5)
 			elif plots.has(p): _yard(p,center)
 			elif grid[y][x]==2: _path(center,mask)
+
+func _draw_buildings():
+	lamps.clear()
+	for y in grid.size():
+		for x in grid[y].size():
+			var cell := Vector2i(x,y)
+			if grid[y][x]==2 and T.neighbor_mask(grid,cell)==0:
+				_stamp("woodpile",Vector2(cell*SIZE)+HALF,0,false,buildings)
 	for p: Vector2i in plots:
 		var code: String = plots[p]
 		if code.is_empty(): continue
 		var center := Vector2(p*SIZE)+HALF
-		if porches.has(p): _stamp("porch",center,porches[p]+1)
-		_stamp({"N":"house_north","S":"house_south","C":"house_north_centered"}[code[0]],center,int(code[1]),code.ends_with("m"))
+		if porches.has(p): _stamp("porch",center,porches[p]+1,false,buildings)
+		_stamp({"N":"house_north","S":"house_south","C":"house_north_centered"}[code[0]],center,int(code[1]),code.ends_with("m"),buildings)
 		if tier3.has(p):
 			for i in 4:
 				if plots.get(p+D[i],"")!="": continue
